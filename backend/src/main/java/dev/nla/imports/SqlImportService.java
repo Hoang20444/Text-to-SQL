@@ -98,6 +98,7 @@ public class SqlImportService {
     if (!java.util.Arrays.equals(text.getBytes(StandardCharsets.UTF_8), content))
       throw new ApiException(
           HttpStatus.BAD_REQUEST, "SQL_IMPORT_PARSE_ERROR", "File phải dùng UTF-8 hợp lệ.");
+    rejectForbiddenStatements(text);
     Result parsed = SqlImportParser.parse(text, sourceDialect, targetSchema);
     int maxIdentifierLength =
         targetEngine.equals("POSTGRESQL") ? 63 : targetEngine.equals("MYSQL") ? 64 : 128;
@@ -456,12 +457,20 @@ public class SqlImportService {
     String engine = Json.str(warehouse, "engine");
     Map<String, Object> writer = new LinkedHashMap<>(warehouse);
     writer.put("username", importUsername);
-    if (engine.equals("MYSQL")) writer.put("database", targetSchema);
+    // MySQL: check from information_schema so a database the writer may not enter is reported as
+    // a missing grant instead of a connection failure.
+    if (engine.equals("MYSQL")) writer.put("database", "information_schema");
     String password = adapters.password(importReference);
     try (Connection connection = adapters.get(writer).connectForWrite(writer, password)) {
       if (!engine.equals("MYSQL")
           && !adapters.get(writer).discoverSchemas(connection).contains(targetSchema))
         throw ApiException.bad("Target schema phải được tạo và cấp quyền trước khi import.");
+      // Seeing a schema is not enough: the preview must not promise a load the writer cannot do.
+      if (!dev.nla.warehouse.WriterNamespaces.creatable(connection, engine).contains(targetSchema))
+        throw ApiException.bad(
+            "Tài khoản import chưa có quyền tạo bảng trong schema "
+                + targetSchema
+                + "; chỉ nạp vào vùng nhập riêng đã được cấp quyền.");
       Set<String> existing =
           adapters.get(writer).discoverTables(connection, Set.of(targetSchema)).stream()
               .map(table -> Json.str(table, "name"))
@@ -630,6 +639,28 @@ public class SqlImportService {
     result.remove("canonicalSteps");
     result.remove("targetRevision");
     return result;
+  }
+
+  private static final java.util.regex.Pattern FORBIDDEN =
+      java.util.regex.Pattern.compile(
+          "(?im)(?:^|;)\\s*(DROP|ALTER|GRANT|REVOKE|EXEC|EXECUTE|TRUNCATE|DELETE|UPDATE|MERGE"
+              + "|CALL|DENY|BACKUP|RESTORE|SHUTDOWN|USE|LOAD|COPY)\\b");
+
+  /**
+   * US-5.1 AC1: a script with destructive or administrative statements is rejected at once, with
+   * the statement named, whatever the source dialect. String literals are ignored; the parser still
+   * decides everything else.
+   */
+  static void rejectForbiddenStatements(String text) {
+    String code = text.replaceAll("'(?:[^']|'')*'", "''").replaceAll("--[^\\n]*", "");
+    var match = FORBIDDEN.matcher(code);
+    if (match.find())
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "UNSUPPORTED_IMPORT_FEATURE",
+          "File chứa lệnh "
+              + match.group(1).toUpperCase(Locale.ROOT)
+              + "; chỉ chấp nhận CREATE TABLE/INDEX và INSERT VALUES.");
   }
 
   /** US-5.1 is for the data admin: only ADMIN validates or runs SQL imports. */

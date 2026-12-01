@@ -331,8 +331,52 @@ class SqlImportThreeEngineIntegrationTest {
             "GRANT SELECT ON t TO someone;",
             "CREATE TABLE t (id INT); DELETE FROM t;",
             "EXEC xp_cmdshell 'dir';")) {
-      validate(TestJwt.admin(), warehouseId, "bad.sql", sql).andExpect(status().is4xxClientError());
+      // Named at once, even with AUTO_DETECT and a dialect-neutral script.
+      validate(TestJwt.admin(), warehouseId, "bad.sql", sql)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error.code").value("UNSUPPORTED_IMPORT_FEATURE"));
     }
+    validate(TestJwt.admin(), warehouseId, "drop.sql", "DROP TABLE orders;")
+        .andExpect(jsonPath("$.error.message").value(org.hamcrest.Matchers.containsString("DROP")));
+    // Words inside string values are data, not statements.
+    var note =
+        new MockMultipartFile(
+            "file",
+            "note.sql",
+            "application/sql",
+            ("CREATE TABLE note_"
+                    + engine.toLowerCase()
+                    + " (id INT PRIMARY KEY, txt VARCHAR(50));"
+                    + " INSERT INTO note_"
+                    + engine.toLowerCase()
+                    + " (id, txt) VALUES (1, 'please; DROP me');")
+                .getBytes(StandardCharsets.UTF_8));
+    mvc.perform(
+            multipart("/api/v1/import/sql/validate")
+                .file(note)
+                .param("warehouseId", warehouseId)
+                .param("sourceDialect", engine)
+                .param("targetSchema", "nla_import")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin())))
+        .andExpect(status().isOk());
+    // A business schema the writer can see but not create in is refused before any plan.
+    var plain =
+        new MockMultipartFile(
+            "file",
+            "x.sql",
+            "application/sql",
+            "CREATE TABLE x (id INT);".getBytes(StandardCharsets.UTF_8));
+    mvc.perform(
+            multipart("/api/v1/import/sql/validate")
+                .file(plain)
+                .param("warehouseId", warehouseId)
+                .param("sourceDialect", engine)
+                .param("targetSchema", "sales")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin())))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.error.message")
+                .value(org.hamcrest.Matchers.containsString("quyền tạo bảng")));
     validate(TestJwt.admin(), warehouseId, "notes.txt", "CREATE TABLE t (id INT);")
         .andExpect(status().isBadRequest());
     validate(TestJwt.analyst(), warehouseId, "ok.sql", "CREATE TABLE t (id INT);")
