@@ -6,11 +6,13 @@ import json
 import logging
 import os
 import re
+import time
 import unicodedata
 from collections import deque
 from copy import deepcopy
 from enum import Enum
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Header, Request
@@ -23,7 +25,7 @@ from candidate_validation import (
     validate_aggregation,
 )
 from context_index import get_schema_index, normalize_text, overlap_score
-from inference_admission import InferenceUnavailable, inference_slot
+from inference_admission import InferenceUnavailable, admission_snapshot, inference_slot
 from model_provider import (
     ModelConfig,
     contains_secret,
@@ -1133,6 +1135,28 @@ class OpenAICompatibleModelClient:
 app = FastAPI(title="Private Text-to-SQL service", docs_url=None, redoc_url=None, openapi_url=None)
 
 
+def _sanitized_correlation_id(raw: str) -> str:
+    cleaned = "".join(ch for ch in raw if 0x20 <= ord(ch) <= 0x7E)
+    return cleaned[:100]
+
+
+@app.middleware("http")
+async def attach_trace_headers(req: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(req)
+    elapsed_ms = max(0, round((time.perf_counter() - started) * 1000))
+    response.headers["X-Processing-Time-Ms"] = str(elapsed_ms)
+    correlation = _sanitized_correlation_id(req.headers.get("x-correlation-id", ""))
+    if correlation:
+        response.headers["X-Correlation-ID"] = correlation
+    return response
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
 @app.exception_handler(Controlled)
 async def controlled(req: Request, e: Controlled):
     correlation = req.headers.get("x-correlation-id", "")[:100]
@@ -1196,6 +1220,144 @@ async def model_provider_status(req: Request, authorization: str = Header(defaul
     except ValidationError:
         raise Controlled("INVALID_REQUEST", 422) from None
     return {"provider": environment_summary()}
+
+
+class DiagnosticsInput(Strict):
+    correlationId: str = Field(min_length=1, max_length=100)
+    probeProvider: bool = False
+
+
+async def _probe_provider_health(base_url: str, transport: httpx.AsyncBaseTransport | None) -> bool:
+    try:
+        async with httpx.AsyncClient(
+            transport=transport,
+            timeout=httpx.Timeout(2.0),
+            follow_redirects=False,
+        ) as client:
+            res = await client.get(f"{base_url.rstrip('/')}/models")
+            return 200 <= res.status_code < 500
+    except Exception:
+        return False
+
+
+@app.post("/internal/v1/diagnostics")
+async def service_diagnostics(req: Request, authorization: str = Header(default="")):
+    from check_memory_runtime import check as check_lancedb_runtime
+
+    raw = await private_json(req, authorization)
+    try:
+        data = DiagnosticsInput.model_validate(raw)
+    except ValidationError:
+        raise Controlled("INVALID_REQUEST", 422) from None
+
+    summary = environment_summary()
+    provider_info: dict[str, Any] = {
+        "configured": bool(summary and summary.get("configured")),
+        "kind": summary.get("kind") if summary else None,
+        "host": (
+            urlsplit(summary["baseUrl"]).hostname if summary and summary.get("baseUrl") else None
+        ),
+        "model": summary.get("model") if summary else None,
+        "reachable": None,
+    }
+    if data.probeProvider and summary and summary.get("baseUrl"):
+        transport = getattr(app.state, "provider_transport", None)
+        provider_info["reachable"] = await _probe_provider_health(summary["baseUrl"], transport)
+
+    knowledge_enabled = os.getenv("KNOWLEDGE_ENABLED", "false").lower() == "true"
+    vector_ready = False
+    try:
+        check_lancedb_runtime()
+        vector_ready = True
+    except Exception:
+        vector_ready = False
+    vector_info = {
+        "enabled": knowledge_enabled,
+        "engine": "lancedb",
+        "ready": vector_ready,
+        "embeddingModel": os.getenv("KNOWLEDGE_EMBEDDING_MODEL", "embeddinggemma:300m"),
+    }
+
+    queue_info = admission_snapshot()
+    degraded = not queue_info["configured"] or (knowledge_enabled and not vector_ready)
+    if data.probeProvider and provider_info["configured"] and provider_info["reachable"] is False:
+        degraded = True
+
+    return {
+        "status": "DEGRADED" if degraded else "UP",
+        "provider": provider_info,
+        "vectorDb": vector_info,
+        "queue": queue_info,
+    }
+
+
+class DiagnosticsInput(Strict):
+    correlationId: str = Field(min_length=1, max_length=100)
+    probeProvider: bool = False
+
+
+async def _probe_provider_health(base_url: str, transport: httpx.AsyncBaseTransport | None) -> bool:
+    try:
+        async with httpx.AsyncClient(
+            transport=transport,
+            timeout=httpx.Timeout(2.0),
+            follow_redirects=False,
+        ) as client:
+            res = await client.get(f"{base_url.rstrip('/')}/models")
+            return 200 <= res.status_code < 500
+    except Exception:
+        return False
+
+
+@app.post("/internal/v1/diagnostics")
+async def service_diagnostics(req: Request, authorization: str = Header(default="")):
+    from check_memory_runtime import check as check_lancedb_runtime
+
+    raw = await private_json(req, authorization)
+    try:
+        data = DiagnosticsInput.model_validate(raw)
+    except ValidationError:
+        raise Controlled("INVALID_REQUEST", 422) from None
+
+    summary = environment_summary()
+    provider_info: dict[str, Any] = {
+        "configured": bool(summary and summary.get("configured")),
+        "kind": summary.get("kind") if summary else None,
+        "host": (
+            urlsplit(summary["baseUrl"]).hostname if summary and summary.get("baseUrl") else None
+        ),
+        "model": summary.get("model") if summary else None,
+        "reachable": None,
+    }
+    if data.probeProvider and summary and summary.get("baseUrl"):
+        transport = getattr(app.state, "provider_transport", None)
+        provider_info["reachable"] = await _probe_provider_health(summary["baseUrl"], transport)
+
+    knowledge_enabled = os.getenv("KNOWLEDGE_ENABLED", "false").lower() == "true"
+    vector_ready = False
+    try:
+        check_lancedb_runtime()
+        vector_ready = True
+    except Exception:
+        vector_ready = False
+    vector_info = {
+        "enabled": knowledge_enabled,
+        "engine": "lancedb",
+        "ready": vector_ready,
+        "embeddingModel": os.getenv("KNOWLEDGE_EMBEDDING_MODEL", "embeddinggemma:300m"),
+    }
+
+    queue_info = admission_snapshot()
+    degraded = not queue_info["configured"] or (knowledge_enabled and not vector_ready)
+    if data.probeProvider and provider_info["configured"] and provider_info["reachable"] is False:
+        degraded = True
+
+    return {
+        "status": "DEGRADED" if degraded else "UP",
+        "provider": provider_info,
+        "vectorDb": vector_info,
+        "queue": queue_info,
+    }
 
 
 async def generate_with_context(data: Input, execution_mode: str) -> Candidate:
