@@ -130,24 +130,10 @@ Mỗi warehouse cấu hình writer riêng cho ingestion (`ingestionUsername`, wr
 
 ## Nạp file dữ liệu (mandatory, T-5.3.2)
 
-Chuyên viên phân tích (ANALYST) hoặc ADMIN có quyền trên warehouse đích tải file bảng lên Java; Java chuyển file sang dịch vụ đọc file của AI (`file-service`, T-5.3.1), lưu bản canonical tạm (24 giờ) và chỉ nạp sau khi người dùng duyệt mapping. Ghi bằng **import writer** của warehouse (`importUsername`/`importCredentialReference`), không bao giờ bằng reader. Định dạng: CSV, TSV, TXT, JSON, JSONL, NDJSON, XLSX, Parquet, Arrow, Feather, IPC, ORC, Avro (13). File tối đa 25 MiB, 200 cột, 100000 dòng; tối đa 8 file tạm mỗi người và 64 file trên toàn hệ thống.
-
-| Method/path | Input / output |
-|---|---|
-| POST `/warehouse/ingestion/files` | `multipart/form-data`: `file`, `sheet?`, `delimiter?` → 200 FileUpload `{id,fileName,fileSize,fileType,rowCount,columnCount,columns:[{sourceName,name,dataType,nullable}],previewRows (≤20),sheets,sheet?,warnings,expiresAt}`. `name` là tên cột đã chuẩn hóa hợp lệ SQL; `dataType` ∈ `STRING,BIGINT,DECIMAL,BOOLEAN,DATE,TIMESTAMP` |
-| GET `/warehouse/ingestion/files/{id}` | FileUpload của chính người tải (ADMIN xem được tất cả) |
-| DELETE `/warehouse/ingestion/files/{id}` | 204; hủy file tạm. Đang nạp → `409 FILE_INGESTION_BUSY` |
-| GET `/warehouse/ingestion/files/targets?warehouseId=` | `{warehouseId,namespaces[]}`: các schema mà import writer thật sự có quyền CREATE (kiểm tra trên CSDL) |
-| POST `/warehouse/ingestion/files/{id}/validate` | `{warehouseId,targetSchema,targetTable,datasetName,columns}` (columns là mapping đủ mọi cột nguồn theo thứ tự, có thể đổi `name`/`dataType`/`nullable`) → Plan `{id,digest,status:VALIDATED,targetSchema,targetTable,rowCount,columns,previewRows,layers:[RAW,STAGING,WAREHOUSE,MART → bảng <targetTable>_raw/_staging/_warehouse/_mart],warnings,expiresAt}`. Mọi dòng được kiểm tra theo kiểu đã chọn trước khi lưu plan; sai → `422 FILE_MAPPING_INVALID` nêu rõ dòng/cột. Namespace không được cấp CREATE → 400; bảng đã tồn tại → `409 FILE_TARGET_CONFLICT`. Plan hết hạn sau 15 phút |
-| POST `/warehouse/ingestion/files/runs` | `{planId,digest,idempotencyKey}` → 202 FileIngestionRun. Cùng key + plan trả lại run cũ; mỗi bảng đích chỉ nạp một lần |
-| GET `/warehouse/ingestion/files/runs` · GET `/runs/{id}` | Page/chi tiết FileIngestionRun `{id,sourceKind:FILE,status:PENDING|RUNNING|SUCCESS|FAILED|CANCELLED,warehouseId,datasetId (có khi SUCCESS),fileName,startedAt,completedAt,rowCount,rowsLoaded,stages:[{name:RAW|STAGING|WAREHOUSE|MART,status,rowsLoaded}],error}` |
-| POST `/warehouse/ingestion/files/runs/{id}/cancel` | Yêu cầu hủy run đang chạy |
-
-Khi thành công, Java chèn dữ liệu theo lô vào 4 tầng, đếm lại số dòng bằng reader rồi **tự đăng ký dataset mới** (bảng `_mart`, `status ACTIVE`) kèm `provenance {kind:FILE_UPLOAD,fileType,sha256,runId}` — dùng hỏi dữ liệu được ngay (US-5.1 AC4, US-5.2 AC4). MySQL tự commit DDL nên lỗi giữa chừng có thể để lại tầng đã xong; run ghi rõ trạng thái từng tầng. Audit: `FILE_UPLOAD`, `FILE_PLAN_VALIDATE`, `FILE_INGESTION_CONFIRM`, `FILE_INGESTION_SUCCESS|FAILED|CANCELLED`.
-
-### Java ↔ file-service (T-5.3.1 ↔ T-5.3.2)
-
-`POST {FILE_SERVICE_URL}/internal/v1/parse`, `Authorization: Bearer <FILE_SERVICE_TOKEN>` (≥32 ký tự), `multipart/form-data`: `file`, `sheet?`, `delimiter?`. Trả `200 application/x-ndjson`: dòng đầu là metadata `{fileType,rowCount,columns:[{sourceName,name,dataType,nullable}],sheets,sheet?,warnings}`, mỗi dòng sau là `{"row":[...]}` đúng số cột. `413` file quá lớn, `422 {detail:{code:FILE_PARSE_ERROR,message}}` file hỏng/sai mã hóa, `429` bận. Java từ chối luồng thiếu dòng, thừa dòng hoặc sai số cột. Chưa cấu hình hoặc dịch vụ tắt → `503 FILE_SERVICE_UNAVAILABLE`, không nạp gì.
+API công khai `/warehouse/ingestion/files*`, các kiểu FileUpload/FilePlan/FileRun và parser nội bộ `POST /internal/v1/parse` được chốt chung tại [file-ingestion.md](file-ingestion.md); Java triển khai đúng contract đó. Bổ sung từ phía Java:
+- Ghi bằng **import writer** của warehouse, không bao giờ bằng reader; `GET /files/targets` hỏi quyền CREATE thật trên CSDL.
+- Khi SUCCESS, Java đếm lại số dòng bằng reader rồi đăng ký dataset `ACTIVE` cho bảng `_mart` với `provenance {kind:FILE_UPLOAD,fileType,sha256,runId}` (US-5.1 AC4, US-5.2 AC4).
+- Cấu hình: `FILE_SERVICE_URL`, `FILE_SERVICE_TOKEN` (≥32 ký tự), `FILE_UPLOAD_DIRECTORY` (mặc định `.local/uploads`). Thiếu cấu hình → `503 FILE_SERVICE_UNAVAILABLE`.
 
 ### Tài khoản ghi của warehouse (T-5.2.1)
 
