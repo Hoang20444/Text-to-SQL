@@ -92,18 +92,24 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: ai-service/requirements-dev.txt
+          cache-dependency-path: |
+            ai-service/requirements-dev.txt
+            file-service/requirements.txt
 
       # requirements-dev.txt includes requirements.txt plus Black and isort.
       - name: Install
-        run: python -m pip install -r ai-service/requirements-dev.txt
+        run: |
+          python -m pip install -r ai-service/requirements-dev.txt
+          python -m pip install -r file-service/requirements.txt
 
       # Black and isort settings come from pyproject.toml (line length 100).
       - name: Check formatting
         run: |
           python -m black --check .
-          python -m isort --check-only ai-service data/scripts
+          python -m isort --check-only ai-service file-service data/scripts
 
       # Tests use mocked model providers; no Ollama, API key or network is needed.
       - name: Test
-        run: python -m pytest -q ai-service infra/local/test_llm_profile.py
+        run: |
+          python -m pytest -q ai-service infra/local/test_llm_profile.py
+          python -m pytest -q file-service data/scripts
