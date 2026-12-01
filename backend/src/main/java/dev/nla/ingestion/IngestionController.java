@@ -1,6 +1,8 @@
 package dev.nla.ingestion;
 
+import dev.nla.common.Json;
 import dev.nla.common.Page;
+import dev.nla.store.Store;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.ResponseEntity;
@@ -15,17 +17,50 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Ingestion source registry (T-5.2.1, US-5.2 AC1): ADMIN registers a source from a registered
- * dataset, previews its rows and checks the ingestion writer against the target tables. Running a
- * source through the four-step pipeline is the Sprint 6 pipeline task.
+ * Ingestion source registry (T-5.2.1, US-5.2 AC1) and the four-step pipeline run (T-6.1.2): ADMIN
+ * registers a source, previews it and checks the ingestion writer; a run copies the source through
+ * RAW → STAGING → WAREHOUSE → MART in one target transaction.
  */
 @RestController
 @RequestMapping("/api/v1/warehouse/ingestion")
 public class IngestionController {
   private final IngestionSourceService sources;
+  private final PipelineService pipelines;
+  private final Store store;
 
-  public IngestionController(IngestionSourceService sources) {
+  public IngestionController(
+      IngestionSourceService sources, PipelineService pipelines, Store store) {
     this.sources = sources;
+    this.pipelines = pipelines;
+    this.store = store;
+  }
+
+  @PostMapping("/run")
+  @PreAuthorize("hasRole('ADMIN')")
+  ResponseEntity<?> run(@RequestBody Map<String, Object> body) {
+    return ResponseEntity.accepted().body(pipelines.run(body));
+  }
+
+  /** Runs on warehouses the caller may access, newest first. */
+  @GetMapping("/runs")
+  Object runs(@RequestParam Map<String, String> p) {
+    return Page.of(
+        store.runs("INGESTION").stream()
+            .filter(
+                run ->
+                    store.canAccess(Json.str(run, "warehouseId"))
+                        && store.canAccess(Json.str(run, "sourceWarehouseId")))
+            .toList(),
+        p,
+        "startedAt",
+        Set.of("createdAt", "startedAt", "completedAt", "durationMs", "rowsWritten", "status"));
+  }
+
+  @GetMapping("/runs/{id}")
+  Object run(@PathVariable String id) {
+    var run = store.run(id, "INGESTION");
+    store.authorize(Json.str(run, "sourceWarehouseId"));
+    return run;
   }
 
   @GetMapping("/sources")
