@@ -255,7 +255,7 @@ public final class FileIngestionService {
     return warehouse;
   }
 
-  static void identifier(String value, int limit) {
+  public static void identifier(String value, int limit) {
     if (!value.matches("[a-zA-Z_][a-zA-Z0-9_]*") || value.length() > limit)
       throw ApiException.bad(
           "Tên schema/bảng/cột cần dùng chữ, số, dấu gạch dưới và không quá " + limit + " ký tự.");
