@@ -224,6 +224,61 @@ public class Store {
         Json.write(document));
   }
 
+  /** Registered ingestion source (T-5.2.1). */
+  public void insertIngestionSource(Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO ingestion_source"
+            + "(source_id,warehouse_id,dataset_id,source_warehouse_id,source_dataset_id,status,document)"
+            + " VALUES (?,?,?,?,?,?,?::jsonb)",
+        document.get("sourceId"),
+        document.get("warehouseId"),
+        document.get("datasetId"),
+        document.get("sourceWarehouseId"),
+        document.get("sourceDatasetId"),
+        document.get("status"),
+        Json.write(document));
+  }
+
+  public void updateIngestionSource(Map<String, Object> document) {
+    jdbc.update(
+        "UPDATE ingestion_source SET warehouse_id=?,dataset_id=?,source_warehouse_id=?"
+            + ",source_dataset_id=?,status=?,document=?::jsonb,updated_at=now() WHERE source_id=?",
+        document.get("warehouseId"),
+        document.get("datasetId"),
+        document.get("sourceWarehouseId"),
+        document.get("sourceDatasetId"),
+        document.get("status"),
+        Json.write(document),
+        document.get("sourceId"));
+  }
+
+  /** A source is visible only with access to both its source and its target warehouse. */
+  public Map<String, Object> ingestionSource(String id) {
+    var rows =
+        jdbc.query(
+            "SELECT document::text FROM ingestion_source WHERE source_id=?",
+            (rs, n) -> Json.read(rs.getString(1)),
+            id);
+    if (rows.isEmpty()) throw ApiException.notFound();
+    var source = rows.getFirst();
+    authorize(Json.str(source, "warehouseId"));
+    authorize(Json.str(source, "sourceWarehouseId"));
+    return source;
+  }
+
+  public List<Map<String, Object>> ingestionSources() {
+    return jdbc
+        .query(
+            "SELECT document::text FROM ingestion_source ORDER BY updated_at DESC,source_id",
+            (rs, n) -> Json.read(rs.getString(1)))
+        .stream()
+        .filter(
+            source ->
+                canAccess(Json.str(source, "warehouseId"))
+                    && canAccess(Json.str(source, "sourceWarehouseId")))
+        .toList();
+  }
+
   public void updateImportWriter(String id, String username, String reference) {
     jdbc.update(
         "UPDATE warehouse SET import_username=?,import_credential_reference=?,updated_at=now()"
