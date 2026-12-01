@@ -10,11 +10,30 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
-from readers import InvalidFile, encoded, parse
+from readers import FORMATS, InvalidFile, encoded, parse
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-SLOTS = threading.BoundedSemaphore(2)
+MAX_CONCURRENT = 2
+SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT)
+_JOBS_LOCK = threading.Lock()
+_ACTIVE_JOBS = 0
 MAX_UPLOAD = 25 * 1024 * 1024
+
+
+def _acquire_slot() -> bool:
+    global _ACTIVE_JOBS
+    if not SLOTS.acquire(blocking=False):
+        return False
+    with _JOBS_LOCK:
+        _ACTIVE_JOBS += 1
+    return True
+
+
+def _release_slot() -> None:
+    global _ACTIVE_JOBS
+    with _JOBS_LOCK:
+        _ACTIVE_JOBS = max(_ACTIVE_JOBS - 1, 0)
+    SLOTS.release()
 
 
 def authenticated(authorization: str = Header(default="")):
@@ -28,11 +47,25 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/internal/v1/diagnostics", dependencies=[Depends(authenticated)])
+def diagnostics():
+    with _JOBS_LOCK:
+        active = _ACTIVE_JOBS
+    return {
+        "status": "ok",
+        "maxConcurrent": MAX_CONCURRENT,
+        "activeJobs": active,
+        "availableSlots": max(MAX_CONCURRENT - active, 0),
+        "maxUploadBytes": MAX_UPLOAD,
+        "supportedFormats": sorted(FORMATS),
+    }
+
+
 @app.post("/internal/v1/parse", dependencies=[Depends(authenticated)])
 def parse_upload(
     file: UploadFile = File(), sheet: str | None = Form(None), delimiter: str | None = Form(None)
 ):
-    if not SLOTS.acquire(blocking=False):
+    if not _acquire_slot():
         raise HTTPException(429, "FILE_SERVICE_BUSY")
     directory = tempfile.TemporaryDirectory(prefix="nla-file-")
     try:
@@ -58,7 +91,7 @@ def parse_upload(
 
         def cleanup():
             directory.cleanup()
-            SLOTS.release()
+            _release_slot()
 
         return StreamingResponse(
             stream(), media_type="application/x-ndjson", background=BackgroundTask(cleanup)
@@ -66,12 +99,12 @@ def parse_upload(
     except HTTPException:
         file.file.close()
         directory.cleanup()
-        SLOTS.release()
+        _release_slot()
         raise
     except Exception as exc:
         file.file.close()
         directory.cleanup()
-        SLOTS.release()
+        _release_slot()
         message = str(exc) if isinstance(exc, InvalidFile) else "Malformed or unsupported file."
         raise HTTPException(422, {"code": "FILE_PARSE_ERROR", "message": message}) from None
     finally:
