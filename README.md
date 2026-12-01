@@ -5,7 +5,7 @@ Nền tảng trợ lý phân tích dữ liệu đa kho (`PostgreSQL`, `MySQL`, `
 - **Tài liệu Kế hoạch & Product Backlog 8 Sprints**:
   - [Project_Agile_Backlog_8_Sprints.docx](docs/Project_Agile_Backlog_8_Sprints.docx)
   - [Project_Agile_Backlog_8_Sprints.xlsx](docs/Project_Agile_Backlog_8_Sprints.xlsx)
-- **Đặc tả Hợp đồng API chung (`v1.0` – Sprint 5)**: [docs/contracts/README.md](docs/contracts/README.md)
+- **Đặc tả Hợp đồng API chung (`v1.0` – Sprint 6)**: [docs/contracts/README.md](docs/contracts/README.md)
 
 ## Kiến trúc Tổng thể
 
@@ -22,12 +22,13 @@ React (frontend/) → Java Spring Boot (backend/) → Python AI Service (ai-serv
   - **Sprint 2**: Thu gọn ngữ cảnh lược đồ vật lý & giữ đường nối `JOIN` ngắn nhất (`schema_relevance.py`, `SemanticContextSelector`), hậu kiểm câu lệnh SQL ứng viên cho 3 phương ngữ, kết nối bất đồng bộ với **Ollama cục bộ (`qwen3:4b`)** & **OpenAI-compatible API** (`model_provider.py`, `OpenAICompatibleModelClient`).
   - **Sprint 3**: Lập kế hoạch ngữ nghĩa nội sinh bằng SDK `wren-core-py` / `wren-engine` (`semantic_planner.py`, `/internal/v1/semantic-plan`), biên dịch mô hình nghiệp vụ & kiểm tra quan hệ fan-out (`wren.nla_business.BusinessCompiler`, `/internal/v1/business-validate`, `/internal/v1/business-plan`), trợ lý nháp ngữ nghĩa (`semantic_assist.py`, `/internal/v1/semantic-assist`) và kiểm định phép tổng hợp + tự sửa có giới hạn (`candidate_validation.py`).
   - **Sprint 4**: Kho tri thức vector bền vững bằng `WrenMemory` / LanceDB + Ollama embeddings (`knowledge.py`, `/internal/v1/knowledge/{action}`) với truy xuất kết hợp khi `KNOWLEDGE_ENABLED=true`, hỗ trợ câu hỏi tiếng Việt không dấu giữ bảng cầu nối khóa ngoại, ngữ cảnh hỏi nối tiếp (`Previous question context` / `Follow-up question`) và căn chỉnh `chartRecommendation` theo alias `SELECT`.
+  - **Sprint 6**: Trình biên dịch công thức biến đổi 4 tầng pipeline (`wren.nla_transform.TransformCompiler`, `/internal/v1/transform-plan`) và bộ điều tiết hàng đợi suy luận LLM có ngân sách thời gian tổng (`inference_admission.py`, `LLM_MAX_CONCURRENT_REQUESTS`, `LLM_ADMISSION_TIMEOUT_MS`).
 - **File Parser Service (`file-service/`) — Sprint 5 (`T-5.3.1`)**: Dịch vụ Python nội bộ (`/health`, `/internal/v1/parse`, `FILE_SERVICE_TOKEN` tối thiểu 32 ký tự) đọc an toàn 13 định dạng (`CSV`, `TSV`, `TXT`, `JSON`, `JSONL`, `NDJSON`, `XLSX`, `Parquet`, `Arrow`, `Feather`, `IPC`, `ORC`, `Avro`), chuẩn hóa tên cột SQL giữ `sourceName`, suy luận kiểu toàn file (`STRING | BIGINT | DECIMAL | BOOLEAN | DATE | TIMESTAMP`), kiểm soát giới hạn tài nguyên & chặn macro/formula/zip-bomb.
-- **Hạ tầng & Dữ liệu mẫu (`infra/`, `data/`)**: Docker Compose cho 3 hệ CSDL + Keycloak OIDC, nạp dữ liệu mẫu Chinook chỉ đọc `nla_reader`, vùng dữ liệu nhập cô lập `nla_import` (`nla_importer`) + bảng ánh xạ kiểu dữ liệu chéo 3 hệ (`data/scripts/type_mapping.py`), bộ dữ liệu đa lĩnh vực (`data/scripts/reconcile_ingestion.py`) và tiện ích chuyển đổi hồ sơ `Ollama` / `Online` (`infra/local/ollama.py`).
+- **Hạ tầng & Dữ liệu mẫu (`infra/`, `data/`)**: Docker Compose cho 3 hệ CSDL + Keycloak OIDC, nạp dữ liệu mẫu Chinook chỉ đọc `nla_reader`, vùng dữ liệu nhập cô lập `nla_import` (`nla_importer`) + bảng ánh xạ kiểu dữ liệu chéo 3 hệ (`data/scripts/type_mapping.py`), tài khoản `nla_writer` + 4 bảng pipeline (`data/scripts/provision_pipeline.py`), bộ dữ liệu đa lĩnh vực (`data/scripts/reconcile_ingestion.py`), bộ dữ liệu lỗi kiểm định chất lượng 6 quy tắc (`data/scripts/quality_checks.py`) và tiện ích chuyển đổi hồ sơ `Ollama` / `Online` (`infra/local/ollama.py`).
 
-## Hướng dẫn Khởi chạy & Kiểm thử Nhanh (Sprint 1 – Sprint 5 — AI & Data)
+## Hướng dẫn Khởi chạy & Kiểm thử Nhanh (Sprint 1 – Sprint 6 — AI & Data)
 
-### 1. Khởi tạo, nạp Chinook và cô lập vùng nhập `nla_import` trên 3 hệ CSDL
+### 1. Khởi tạo, nạp Chinook, vùng nhập `nla_import` và hạ tầng pipeline `nla_writer` trên 3 hệ CSDL
 
 ```bash
 python data/scripts/docker_chinook.py init
@@ -35,9 +36,10 @@ python data/scripts/docker_chinook.py up
 python data/scripts/docker_chinook.py status
 python data/scripts/docker_chinook.py provision
 python data/scripts/docker_chinook.py provision-import
+python data/scripts/provision_pipeline.py --verify
 ```
 
-### 2. Chạy toàn bộ bộ kiểm thử tự động Sprint 1 – Sprint 5
+### 2. Chạy toàn bộ bộ kiểm thử tự động Sprint 1 – Sprint 6
 
 ```bash
 python -m venv ai-service/.venv
@@ -52,6 +54,7 @@ ai-service/.venv/Scripts/python data/scripts/verify_sprint2_ai.py
 ai-service/.venv/Scripts/python data/scripts/verify_sprint3_ai.py
 ai-service/.venv/Scripts/python data/scripts/verify_sprint4_ai.py
 file-service/.venv/Scripts/python data/scripts/verify_sprint5_ai.py
+ai-service/.venv/Scripts/python data/scripts/verify_sprint6_ai.py
 ```
 
 ### CI trên GitHub Actions

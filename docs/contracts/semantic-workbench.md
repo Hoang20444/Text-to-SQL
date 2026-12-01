@@ -1,6 +1,6 @@
-# Semantic workbench & dataset knowledge (Sprint 3 – Sprint 4)
+# Semantic workbench, dataset knowledge & transformation pipelines (Sprint 3 – Sprint 6)
 
-Tài liệu hợp đồng nội bộ cho các endpoint AI & Semantic/Knowledge Layer của Sprint 3 (`T-3.1.1`, `T-3.2.1`, `T-3.3.2`) và Sprint 4 (`T-4.1.1`, `T-4.2.1`, `T-4.3.3`), bổ sung cho [Java ↔ Python AI](java-python.md) và [Java ↔ native semantic planner](semantic-planner.md). Ranh giới bảo mật giữ nguyên: React chỉ gọi Java Backend; dịch vụ Python AI chỉ giao tiếp server-to-server qua `PYTHON_AI_TOKEN` và `X-Correlation-ID`, không nhận thông tin đăng nhập kho dữ liệu và không bao giờ tự thực thi SQL. Bộ enum engine giữ nguyên `POSTGRESQL`, `MYSQL`, `SQL_SERVER`.
+Tài liệu hợp đồng nội bộ cho các endpoint AI & Semantic/Knowledge/Pipeline Layer từ Sprint 3 (`T-3.1.1`, `T-3.2.1`, `T-3.3.2`), Sprint 4 (`T-4.1.1`, `T-4.2.1`, `T-4.3.3`) đến Sprint 6 (`T-6.1.1`), bổ sung cho [Java ↔ Python AI](java-python.md) và [Java ↔ native semantic planner](semantic-planner.md). Ranh giới bảo mật giữ nguyên: React chỉ gọi Java Backend; dịch vụ Python AI chỉ giao tiếp server-to-server qua `PYTHON_AI_TOKEN` và `X-Correlation-ID`, không nhận thông tin đăng nhập kho dữ liệu và không bao giờ tự thực thi SQL. Bộ enum engine giữ nguyên `POSTGRESQL`, `MYSQL`, `SQL_SERVER`.
 
 ## 1. Business semantic validation & compilation (`T-3.1.1`)
 
@@ -51,3 +51,11 @@ Khi `/internal/v1/text-to-sql` chạy ở chế độ LLM (`API` / `AUTO`), ứn
 
 - **Hỏi nối tiếp (Follow-up context)**: Hỗ trợ chuỗi câu hỏi dạng `"Previous question context: <câu trước>\nFollow-up question: <câu tiếp theo>"` (tối đa 1000 ký tự). `SemanticContextSelector` lọc nhãn tiền tố để giữ đủ bảng/chỉ số của câu trước lẫn yêu cầu nối tiếp cùng toàn bộ bảng cầu nối khóa ngoại ngắn nhất, và hỗ trợ đối chiếu tiếng Việt không dấu.
 - **Căn chỉnh biểu đồ (`chartRecommendation`)**: Prompt và bộ kiểm định yêu cầu `chartRecommendation.type` thuộc `table | number | bar | grouped-bar | line | area | pie`, đồng thời mọi tên cột ở `x` và `series[].column` phải khớp chính xác với alias trong kết quả `SELECT`.
+
+## 6. 4-layer transformation pipeline compiler (`T-6.1.1`)
+
+- `POST /internal/v1/transform-plan`:
+  - Request: `{correlationId, sqlDialect, columns: [{name, dataType, nullable}], transform: {columns: [{name, expression}], filter?, groupBy?}}` (xác thực `Authorization: Bearer <PYTHON_AI_TOKEN>` & `X-Correlation-ID`, giới hạn 1..200 cột đầu ra, tối đa 20 biểu thức `groupBy`).
+  - Hành vi: dùng `TransformCompiler` (`ai-service/wren/nla_transform.py`) parse biểu thức theo phương ngữ (`POSTGRESQL`, `MYSQL`, `SQL_SERVER`), kiểm tra an toàn AST (chỉ tham chiếu cột đầu vào từ bảng ảo `"__nla_input"`, chặn subquery, hàm file/network, nested/window aggregate, comment và lệch `GROUP BY`) và sinh SQL read-only để Java gắn vào từng chặng Raw → Staging → Warehouse → Mart bằng tài khoản `nla_writer` tách biệt. Không truyền dữ liệu mẫu hay mật khẩu DB sang Python, và endpoint này không chiếm LLM inference slot.
+  - Response thành công (`200`): `{sql, names: string[]}`.
+  - Lỗi hợp lệ (`422`): `{code: "SEMANTIC_MODEL_INVALID", ...}`.
