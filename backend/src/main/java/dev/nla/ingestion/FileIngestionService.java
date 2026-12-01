@@ -339,34 +339,12 @@ public final class FileIngestionService {
     writer.put("username", store.importUsername(warehouseId));
     String engine = Json.str(warehouse, "engine");
     if (engine.equals("MYSQL")) writer.put("database", "information_schema");
-    String sql =
-        switch (engine) {
-          case "POSTGRESQL" ->
-              "SELECT nspname FROM pg_namespace WHERE"
-                  + " has_schema_privilege(current_user,oid,'CREATE') AND"
-                  + " has_schema_privilege(current_user,oid,'USAGE') AND nspname NOT LIKE 'pg_%'"
-                  + " ORDER BY nspname";
-          case "MYSQL" ->
-              "SELECT DISTINCT TABLE_SCHEMA FROM information_schema.SCHEMA_PRIVILEGES WHERE"
-                  + " REPLACE(GRANTEE,CHAR(39),'')=CURRENT_USER() AND PRIVILEGE_TYPE='CREATE' ORDER"
-                  + " BY TABLE_SCHEMA";
-          case "SQL_SERVER" ->
-              "SELECT name FROM sys.schemas WHERE HAS_PERMS_BY_NAME(name,'SCHEMA','ALTER')=1 AND"
-                  + " HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','CREATE TABLE')=1 AND name NOT IN"
-                  + " ('sys','INFORMATION_SCHEMA') ORDER BY name";
-          default -> throw ApiException.bad("Engine không hợp lệ.");
-        };
-    List<String> namespaces = new ArrayList<>();
     try (var connection =
-            adapters
-                .get(writer)
-                .connectForWrite(writer, adapters.password(store.importCredential(warehouseId)));
-        var statement = connection.createStatement()) {
-      statement.setQueryTimeout(10);
-      try (var result = statement.executeQuery(sql)) {
-        while (result.next()) namespaces.add(result.getString(1));
-      }
-      return Json.obj("warehouseId", warehouseId, "namespaces", namespaces);
+        adapters
+            .get(writer)
+            .connectForWrite(writer, adapters.password(store.importCredential(warehouseId)))) {
+      return Json.obj(
+          "warehouseId", warehouseId, "namespaces", WriterNamespaces.creatable(connection, engine));
     } catch (Exception e) {
       throw new ApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
