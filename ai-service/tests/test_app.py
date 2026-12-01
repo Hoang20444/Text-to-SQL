@@ -434,3 +434,99 @@ def test_schema_index_normalizes_vietnamese_terms():
     body = payload("POSTGRESQL")
     idx = get_schema_index(body["semanticContext"])
     assert len(idx["tableKeys"]) >= 1
+
+
+@pytest.mark.parametrize(
+    ("engine", "suffix"),
+    [
+        ("POSTGRESQL", "postgresql"),
+        ("MYSQL", "mysql"),
+        ("SQL_SERVER", "mssql"),
+    ],
+)
+def test_chinook_evaluation_corpus_matches_expected_candidates(client, engine, suffix):
+    corpus = json.loads(
+        (ROOT / f"data/chinook/evaluation-{suffix}.json").read_text(encoding="utf-8")
+    )
+    body = payload(engine)
+    for case in corpus["cases"]:
+        request = {**body, "question": case["question"]}
+        response = client.post(
+            "/internal/v1/text-to-sql",
+            json=request,
+            headers=headers(),
+        )
+        if case["expectedRejection"]:
+            assert response.status_code == 422, (case["caseId"], response.text)
+            assert response.json()["error"]["code"] == case.get(
+                "expectedReason", "UNSUPPORTED_QUESTION"
+            )
+            continue
+        assert response.status_code == 200, (case["caseId"], response.text)
+        assert response.json()["sql"] == case["expectedSql"]
+        assert response.json()["chartRecommendation"]["type"] == case["expectedChart"]
+
+
+def test_synthetic_second_domain_corpus_covers_all_dialects(client):
+    suite = json.loads(
+        (ROOT / "ai-service/evaluation/synthetic-support.json").read_text(encoding="utf-8")
+    )
+    assert suite["synthetic"] is True
+    assert set(suite["dialects"]) == {"POSTGRESQL", "MYSQL", "SQL_SERVER"}
+    for dialect, definition in suite["dialects"].items():
+        context = definition["semanticContext"]
+        for case in definition["cases"]:
+            body = {
+                "correlationId": "test-corr",
+                "warehouseId": "synthetic-evaluation-only",
+                "datasetId": "synthetic-evaluation-only",
+                "sqlDialect": dialect,
+                "question": case["question"],
+                "semanticContext": context,
+            }
+            response = client.post(
+                "/internal/v1/text-to-sql",
+                json=body,
+                headers=headers(),
+            )
+            if case["expectedRejection"]:
+                assert response.status_code == 422
+                assert response.json()["error"]["code"] == case["expectedReason"]
+                continue
+            assert response.status_code == 200, (case["caseId"], response.text)
+            result = response.json()
+            assert result["sql"] == case["expectedSql"]
+            assert result["chartRecommendation"]["type"] == case["expectedChart"]
+            assert result["selectedMetrics"] == case["selectedMetrics"]
+            assert result["selectedDimensions"] == case["selectedDimensions"]
+
+
+def test_evaluation_inventory_has_42_logical_cases_in_two_domains():
+    engines = {
+        "POSTGRESQL": "postgresql",
+        "MYSQL": "mysql",
+        "SQL_SERVER": "mssql",
+    }
+    logical_cases = set()
+    domains = set()
+    for dialect, suffix in engines.items():
+        chinook = json.loads(
+            (ROOT / f"data/chinook/evaluation-{suffix}.json").read_text(encoding="utf-8")
+        )
+        support = json.loads(
+            (ROOT / "ai-service/evaluation/synthetic-support.json").read_text(encoding="utf-8")
+        )
+        corpus_cases = chinook["cases"] + support["dialects"][dialect]["cases"]
+        case_ids = set()
+        languages_by_case = {}
+        for case in corpus_cases:
+            assert case["domain"] in {"chinook-music-store", "synthetic-support"}
+            case_ids.add(case["logicalCaseId"])
+            language = "en" if case["question"].isascii() else "vi"
+            languages_by_case.setdefault(case["logicalCaseId"], set()).add(language)
+            domains.add(case["domain"])
+        assert len(case_ids) == 42
+        assert all(languages == {"en", "vi"} for languages in languages_by_case.values())
+        logical_cases.update(case_ids)
+    assert len(logical_cases) == 42
+    assert domains == {"chinook-music-store", "synthetic-support"}

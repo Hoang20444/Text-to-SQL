@@ -83,3 +83,9 @@ An aggregate-grain failure, a mismatch between chart references and selected out
 ## Cấu hình provider theo request
 
 Theo [model-providers](model-providers.md), Input generation/semantic-assist có optional trusted `modelConfig` tách khỏi semanticContext và prompt. Chỉ Java đã authorize/resolve profile mới gửi key private; Python dùng ContextVar theo request và reset sau lỗi/thành công, không sửa os.environ. Candidate giữ tám field; `model` phản ánh envelope.model thực từ provider nếu có (được kiểm tra giới hạn/secret echo), fallback configured name khi provider không báo. DETERMINISTIC không gọi model hoặc dùng cấu hình này. Status endpoint private chỉ trả environment metadata an toàn, không key. Online profile hiện có không được gọi khi nghiệm thu local.
+
+## Truy vết, độ trễ & chẩn đoán vận hành (Sprint 7 — `T-7.2.3`, `T-7.3.3`)
+
+- **Header truy vết phản hồi**: Mọi endpoint trên `ai-service` (bao gồm cả phản hồi lỗi có kiểm soát) đều đính kèm header `X-Processing-Time-Ms` (độ trễ xử lý thực tế theo mili-giây) và trả lại `X-Correlation-ID` đã làm sạch ký tự điều khiển (`<= 100` ký tự ASCII in được). Thân JSON của `Candidate` giữ nguyên đúng 8 trường để đảm bảo tương thích với Jackson strict deserialization phía Java.
+- **`GET /health`**: Liveness check không xác thực cho container (`{"status": "ok"}`).
+- **`POST /internal/v1/diagnostics`**: Xác thực giống `/internal/v1/text-to-sql` (`Authorization: Bearer <PYTHON_AI_TOKEN>`, `X-Correlation-ID` khớp `correlationId` trong JSON body `{correlationId, probeProvider?: boolean}`). Trả về `{status: "UP" | "DEGRADED", provider: {configured, kind, host, model, reachable}, vectorDb: {enabled, engine, ready, embeddingModel}, queue: {configured, maxConcurrent, admissionTimeoutMs, activeRequests, waitingRequests, availableSlots}}` — tuyệt đối không lộ URL đầy đủ chứa path nhạy cảm, mật khẩu hay API key.

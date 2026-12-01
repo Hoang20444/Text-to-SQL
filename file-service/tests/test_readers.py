@@ -168,11 +168,19 @@ def test_auth_health_and_stream_complete_output(monkeypatch):
     client = TestClient(app)
     health = client.get("/health")
     assert health.status_code == 200 and health.json() == {"status": "ok"}
+    assert client.get("/internal/v1/diagnostics").status_code == 401
+    headers = {"Authorization": "Bearer " + "x" * 40}
+    diag = client.get("/internal/v1/diagnostics", headers=headers)
+    assert diag.status_code == 200
+    assert diag.json()["status"] == "ok"
+    assert diag.json()["maxConcurrent"] == 2
+    assert diag.json()["activeJobs"] == 0
+    assert diag.json()["availableSlots"] == 2
+    assert len(diag.json()["supportedFormats"]) == 13
     assert (
         client.post("/internal/v1/parse", files={"file": ("data.csv", b"a\n1\n")}).status_code
         == 401
     )
-    headers = {"Authorization": "Bearer " + "x" * 40}
     response = client.post(
         "/internal/v1/parse",
         files={"file": ("data.csv", b"a\n1\n2\n")},

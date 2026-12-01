@@ -83,6 +83,7 @@ def compose(*args, sql=None, check=True):
         ],
         input=sql,
         text=True,
+        encoding="utf-8",
         capture_output=True,
     )
     if p.returncode and check:
@@ -151,6 +152,7 @@ def execute(engine, sql, db=None, reader=False, importer=False, writer=False):
             "MYSQL_PWD",
             "mysql",
             "mysql",
+            "--default-character-set=utf8mb4",
             "--batch",
             "--skip-column-names",
             "-u",
@@ -205,6 +207,7 @@ def execute(engine, sql, db=None, reader=False, importer=False, writer=False):
         ],
         input=sql,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         env=env,
     )

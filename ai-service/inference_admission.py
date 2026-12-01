@@ -71,8 +71,33 @@ class InferenceAdmission:
                 if acquired:
                     self._active -= 1
 
+    def snapshot(self) -> dict[str, int | bool | None]:
+        try:
+            limit, timeout = admission_configuration()
+            configured = True
+            timeout_ms: int | None = round(timeout * 1000)
+        except InferenceUnavailable:
+            limit = 0
+            timeout_ms = None
+            configured = False
+        with self._lock:
+            active = self._active
+            waiting = self._waiting
+        return {
+            "configured": configured,
+            "maxConcurrent": limit if configured else None,
+            "admissionTimeoutMs": timeout_ms,
+            "activeRequests": active,
+            "waitingRequests": waiting,
+            "availableSlots": max(limit - active, 0) if configured else 0,
+        }
+
 
 _admission = InferenceAdmission()
+
+
+def admission_snapshot() -> dict[str, int | bool | None]:
+    return _admission.snapshot()
 
 
 @asynccontextmanager
