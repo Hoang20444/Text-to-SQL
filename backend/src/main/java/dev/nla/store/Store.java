@@ -139,6 +139,91 @@ public class Store {
         "SELECT ingestion_credential_reference FROM warehouse WHERE id=?", String.class, id);
   }
 
+  /** Reviewed SQL import plan (T-5.1.1); expiresAt comes from the document. */
+  public void saveImportPlan(
+      String id, String actor, String warehouseId, String digest, Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO sql_import_plan(plan_id,actor,warehouse_id,digest,document,expires_at)"
+            + " VALUES (?,?,?,?,?::jsonb,?::timestamptz)",
+        id,
+        actor,
+        warehouseId,
+        digest,
+        Json.write(document),
+        document.get("expiresAt"));
+  }
+
+  public void removeExpiredSqlImportPlans() {
+    jdbc.update("DELETE FROM sql_import_plan WHERE expires_at < now() - interval '1 day'");
+  }
+
+  /** A plan belongs to the principal that validated it. */
+  public Map<String, Object> sqlImportPlan(String id, String actor) {
+    var plans =
+        jdbc.query(
+            "SELECT digest,document::text FROM sql_import_plan WHERE plan_id=? AND actor=?",
+            (rs, n) -> Map.of("digest", rs.getString(1), "document", Json.read(rs.getString(2))),
+            id,
+            actor);
+    if (plans.isEmpty()) throw ApiException.notFound();
+    return plans.getFirst();
+  }
+
+  public Map<String, Object> sqlImportRun(String id) {
+    var runs =
+        jdbc.query(
+            "SELECT document::text FROM sql_import_run WHERE run_id=?",
+            (rs, n) -> Json.read(rs.getString(1)),
+            id);
+    if (runs.isEmpty()) throw ApiException.notFound();
+    var run = runs.getFirst();
+    authorize(Json.str(run, "warehouseId"));
+    return run;
+  }
+
+  /** Runs on warehouses the caller may access, newest first. */
+  public List<Map<String, Object>> sqlImportRuns() {
+    return jdbc
+        .query(
+            "SELECT document::text FROM sql_import_run ORDER BY created_at DESC, run_id",
+            (rs, n) -> Json.read(rs.getString(1)))
+        .stream()
+        .filter(run -> canAccess(Json.str(run, "warehouseId")))
+        .toList();
+  }
+
+  public Map<String, Object> existingSqlImport(String actor, String idempotencyKey) {
+    var runs =
+        jdbc.query(
+            "SELECT request_digest,document::text FROM sql_import_run"
+                + " WHERE actor=? AND idempotency_key=?",
+            (rs, n) -> Map.of("digest", rs.getString(1), "document", Json.read(rs.getString(2))),
+            actor,
+            idempotencyKey);
+    return runs.isEmpty() ? null : runs.getFirst();
+  }
+
+  /** Inserts a run or replaces its document; actor and idempotency key never change. */
+  public void saveSqlImportRun(
+      String id,
+      String actor,
+      String warehouseId,
+      String idempotencyKey,
+      String requestDigest,
+      Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO sql_import_run"
+            + "(run_id,actor,warehouse_id,idempotency_key,request_digest,document)"
+            + " VALUES (?,?,?,?,?,?::jsonb) ON CONFLICT(run_id) DO UPDATE SET"
+            + " document=excluded.document",
+        id,
+        actor,
+        warehouseId,
+        idempotencyKey,
+        requestDigest,
+        Json.write(document));
+  }
+
   public void updateImportWriter(String id, String username, String reference) {
     jdbc.update(
         "UPDATE warehouse SET import_username=?,import_credential_reference=?,updated_at=now()"
