@@ -92,8 +92,9 @@ final class FileParserClient {
                     if (!(row instanceof List<?> values) || values.size() != columns.size())
                       throw new IOException("Parser row mismatch");
                     if (preview.size() < 20) preview.add(values);
+                    // The spool always uses LF, whatever the platform of the parser or of Java.
                     writer.write(line);
-                    writer.newLine();
+                    writer.write('\n');
                   }
                 }
                 if (count != expected) throw new IOException("Truncated parser output");
@@ -111,14 +112,21 @@ final class FileParserClient {
     }
   }
 
-  private static String boundedLine(BufferedReader reader, int limit) throws IOException {
+  /** One NDJSON record; accepts LF and CRLF line ends (a parser running on Windows sends CRLF). */
+  static String boundedLine(BufferedReader reader, int limit) throws IOException {
     var line = new StringBuilder();
     int value;
     while ((value = reader.read()) != -1) {
-      if (value == '\n') return line.toString();
+      if (value == '\n') return withoutCarriageReturn(line);
       if (line.length() >= limit) throw new IOException("Parser line overflow");
       line.append((char) value);
     }
-    return line.isEmpty() ? null : line.toString();
+    return line.isEmpty() ? null : withoutCarriageReturn(line);
+  }
+
+  private static String withoutCarriageReturn(StringBuilder line) {
+    int end = line.length();
+    if (end > 0 && line.charAt(end - 1) == '\r') end--;
+    return line.substring(0, end);
   }
 }
