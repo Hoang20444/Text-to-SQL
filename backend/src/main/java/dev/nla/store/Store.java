@@ -117,6 +117,186 @@ public class Store {
         "SELECT credential_reference FROM warehouse WHERE id=?", String.class, id);
   }
 
+  /** Writer principal used by SQL import and file ingestion (T-5.2.1); null when not set. */
+  public String importUsername(String id) {
+    return jdbc.queryForObject(
+        "SELECT import_username FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  public String importCredential(String id) {
+    return jdbc.queryForObject(
+        "SELECT import_credential_reference FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  /** Writer principal of the transformation pipeline (T-5.2.1); null when not set. */
+  public String ingestionUsername(String id) {
+    return jdbc.queryForObject(
+        "SELECT ingestion_username FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  public String ingestionCredential(String id) {
+    return jdbc.queryForObject(
+        "SELECT ingestion_credential_reference FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  /** Reviewed SQL import plan (T-5.1.1); expiresAt comes from the document. */
+  public void saveImportPlan(
+      String id, String actor, String warehouseId, String digest, Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO sql_import_plan(plan_id,actor,warehouse_id,digest,document,expires_at)"
+            + " VALUES (?,?,?,?,?::jsonb,?::timestamptz)",
+        id,
+        actor,
+        warehouseId,
+        digest,
+        Json.write(document),
+        document.get("expiresAt"));
+  }
+
+  public void removeExpiredSqlImportPlans() {
+    jdbc.update("DELETE FROM sql_import_plan WHERE expires_at < now() - interval '1 day'");
+  }
+
+  /** A plan belongs to the principal that validated it. */
+  public Map<String, Object> sqlImportPlan(String id, String actor) {
+    var plans =
+        jdbc.query(
+            "SELECT digest,document::text FROM sql_import_plan WHERE plan_id=? AND actor=?",
+            (rs, n) -> Map.of("digest", rs.getString(1), "document", Json.read(rs.getString(2))),
+            id,
+            actor);
+    if (plans.isEmpty()) throw ApiException.notFound();
+    return plans.getFirst();
+  }
+
+  public Map<String, Object> sqlImportRun(String id) {
+    var runs =
+        jdbc.query(
+            "SELECT document::text FROM sql_import_run WHERE run_id=?",
+            (rs, n) -> Json.read(rs.getString(1)),
+            id);
+    if (runs.isEmpty()) throw ApiException.notFound();
+    var run = runs.getFirst();
+    authorize(Json.str(run, "warehouseId"));
+    return run;
+  }
+
+  /** Runs on warehouses the caller may access, newest first. */
+  public List<Map<String, Object>> sqlImportRuns() {
+    return jdbc
+        .query(
+            "SELECT document::text FROM sql_import_run ORDER BY created_at DESC, run_id",
+            (rs, n) -> Json.read(rs.getString(1)))
+        .stream()
+        .filter(run -> canAccess(Json.str(run, "warehouseId")))
+        .toList();
+  }
+
+  public Map<String, Object> existingSqlImport(String actor, String idempotencyKey) {
+    var runs =
+        jdbc.query(
+            "SELECT request_digest,document::text FROM sql_import_run"
+                + " WHERE actor=? AND idempotency_key=?",
+            (rs, n) -> Map.of("digest", rs.getString(1), "document", Json.read(rs.getString(2))),
+            actor,
+            idempotencyKey);
+    return runs.isEmpty() ? null : runs.getFirst();
+  }
+
+  /** Inserts a run or replaces its document; actor and idempotency key never change. */
+  public void saveSqlImportRun(
+      String id,
+      String actor,
+      String warehouseId,
+      String idempotencyKey,
+      String requestDigest,
+      Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO sql_import_run"
+            + "(run_id,actor,warehouse_id,idempotency_key,request_digest,document)"
+            + " VALUES (?,?,?,?,?,?::jsonb) ON CONFLICT(run_id) DO UPDATE SET"
+            + " document=excluded.document",
+        id,
+        actor,
+        warehouseId,
+        idempotencyKey,
+        requestDigest,
+        Json.write(document));
+  }
+
+  /** Registered ingestion source (T-5.2.1). */
+  public void insertIngestionSource(Map<String, Object> document) {
+    jdbc.update(
+        "INSERT INTO ingestion_source"
+            + "(source_id,warehouse_id,dataset_id,source_warehouse_id,source_dataset_id,status,document)"
+            + " VALUES (?,?,?,?,?,?,?::jsonb)",
+        document.get("sourceId"),
+        document.get("warehouseId"),
+        document.get("datasetId"),
+        document.get("sourceWarehouseId"),
+        document.get("sourceDatasetId"),
+        document.get("status"),
+        Json.write(document));
+  }
+
+  public void updateIngestionSource(Map<String, Object> document) {
+    jdbc.update(
+        "UPDATE ingestion_source SET warehouse_id=?,dataset_id=?,source_warehouse_id=?"
+            + ",source_dataset_id=?,status=?,document=?::jsonb,updated_at=now() WHERE source_id=?",
+        document.get("warehouseId"),
+        document.get("datasetId"),
+        document.get("sourceWarehouseId"),
+        document.get("sourceDatasetId"),
+        document.get("status"),
+        Json.write(document),
+        document.get("sourceId"));
+  }
+
+  /** A source is visible only with access to both its source and its target warehouse. */
+  public Map<String, Object> ingestionSource(String id) {
+    var rows =
+        jdbc.query(
+            "SELECT document::text FROM ingestion_source WHERE source_id=?",
+            (rs, n) -> Json.read(rs.getString(1)),
+            id);
+    if (rows.isEmpty()) throw ApiException.notFound();
+    var source = rows.getFirst();
+    authorize(Json.str(source, "warehouseId"));
+    authorize(Json.str(source, "sourceWarehouseId"));
+    return source;
+  }
+
+  public List<Map<String, Object>> ingestionSources() {
+    return jdbc
+        .query(
+            "SELECT document::text FROM ingestion_source ORDER BY updated_at DESC,source_id",
+            (rs, n) -> Json.read(rs.getString(1)))
+        .stream()
+        .filter(
+            source ->
+                canAccess(Json.str(source, "warehouseId"))
+                    && canAccess(Json.str(source, "sourceWarehouseId")))
+        .toList();
+  }
+
+  public void updateImportWriter(String id, String username, String reference) {
+    jdbc.update(
+        "UPDATE warehouse SET import_username=?,import_credential_reference=?,updated_at=now()"
+            + " WHERE id=?",
+        username,
+        reference,
+        id);
+  }
+
+  public void updateIngestionWriter(String id, String username, String reference) {
+    jdbc.update(
+        "UPDATE warehouse SET ingestion_username=?,ingestion_credential_reference=?,"
+            + "updated_at=now() WHERE id=?",
+        username,
+        reference,
+        id);
+  }
+
   /** reference null keeps the stored credential reference. */
   public void updateWarehouse(Map<String, Object> doc, String reference) {
     jdbc.update(

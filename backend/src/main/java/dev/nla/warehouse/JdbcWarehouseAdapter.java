@@ -21,7 +21,24 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
 
   protected abstract String jdbcUrl(Map<String, Object> w);
 
+  /** URL for writer principals (T-5.2.1); the same as the reader URL unless an engine differs. */
+  protected String jdbcWriterUrl(Map<String, Object> w) {
+    return jdbcUrl(w);
+  }
+
   public Connection connect(Map<String, Object> w, String password) throws SQLException {
+    return DriverManager.getConnection(jdbcUrl(w), properties(w, password));
+  }
+
+  /**
+   * Connection for an import/ingestion writer. The caller passes the warehouse with the writer's
+   * username; the reader account is never used to write.
+   */
+  public Connection connectForWrite(Map<String, Object> w, String password) throws SQLException {
+    return DriverManager.getConnection(jdbcWriterUrl(w), properties(w, password));
+  }
+
+  private Properties properties(Map<String, Object> w, String password) {
     Properties props = new Properties();
     props.setProperty("user", Json.str(w, "username"));
     props.setProperty("password", password);
@@ -36,7 +53,7 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
         props.setProperty("serverRSAPublicKeyFile", mysqlRsaPublicKey);
       else props.setProperty("allowPublicKeyRetrieval", "true");
     }
-    return DriverManager.getConnection(jdbcUrl(w), props);
+    return props;
   }
 
   private static boolean readable(String path) {

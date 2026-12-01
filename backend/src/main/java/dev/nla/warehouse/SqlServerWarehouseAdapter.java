@@ -29,4 +29,10 @@ public final class SqlServerWarehouseAdapter extends JdbcWarehouseAdapter {
         + tls
         + ";trustServerCertificate=false;loginTimeout=5;socketTimeout=20000;applicationIntent=ReadOnly";
   }
+
+  /** Writers must not be routed to a read-only replica. */
+  @Override
+  protected String jdbcWriterUrl(Map<String, Object> w) {
+    return jdbcUrl(w).replace("applicationIntent=ReadOnly", "applicationIntent=ReadWrite");
+  }
 }

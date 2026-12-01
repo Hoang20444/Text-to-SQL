@@ -103,7 +103,7 @@ Pipeline chỉ chạy nguồn đã đăng ký và dataset được phép ghi b�
 | POST /warehouse/ingestion/sources | Admin đăng ký pipeline từ warehouse/dataset đã đăng ký: `{name,warehouseId,datasetId,sourceWarehouseId,sourceDatasetId,readSql,raw,stage,warehouse,mart,columns,requiredColumns,columnTypes,maxStringLengths,maxRows,maxBytes,timeoutSeconds}` → 201 safe `IngestionSource`; all four target objects use `{schema,name}`, `columns` is an ordered array of result aliases, `sourceId` is server-generated, and writer credential comes from server-managed secret references |
 | PATCH /warehouse/ingestion/sources/{sourceId} | Admin sends a partial body containing only changed fields; fields merge into the registered source and the complete merged configuration is revalidated. `raw`/`stage`/`warehouse`/`mart` use `{schema,name}`. Secrets are never accepted or returned. |
 | POST /warehouse/ingestion/sources/{sourceId}/test | Admin checks the bounded source query, dataset table allowlist, output names/types, and all four writer target tables and canonical column types. Success: `{sourceId,reachable,checkedAt,sourceEngine,targetEngine,rowCount,truncated,columns,targets}`; `targets` contains `raw`, `stage`, `warehouse`, and `mart`; failures use the standard sanitized API error envelope. |
-| POST /warehouse/ingestion/run | `{warehouseId,datasetId,sourceId,idempotencyKey}` → 202 `IngestionRun`; caller needs access to both source and target warehouse |
+| POST /warehouse/ingestion/run *(Sprint 6, T-6.1.2 — chưa có)* | `{warehouseId,datasetId,sourceId,idempotencyKey}` → 202 `IngestionRun`; caller needs access to both source and target warehouse |
 | GET /warehouse/ingestion/runs | Page<IngestionRun>; warehouseId,engine,datasetId,status,from,to,search. Results are filtered by access to both source and target warehouse. |
 | GET /warehouse/ingestion/runs/{runId} | Authorized `IngestionRun` + stage details/errors sanitized; caller needs access to source and target warehouse |
 
@@ -115,7 +115,7 @@ Pipeline source is application metadata, not a file per warehouse in the reposit
 
 ## Import SQL (mandatory)
 
-Upload chỉ qua Java API. Chỉ ADMIN/OPERATOR có quyền trên target warehouse được validate/execute; mọi operation có audit và correlation ID. File tối đa 2 MiB, phần mở rộng `.sql`, tối đa 1000 statements, 500 columns/object, 10000 INSERT rows và 100000 literal values; query timeout 20 giây mỗi câu lệnh và execution deadline 60 giây. Queue tối đa 2 workers và 16 jobs chờ; queue đầy tạo run `FAILED` với `SQL_IMPORT_CAPACITY`. Filename chỉ dùng để kiểm tra extension, không được resolve thành filesystem path. Raw SQL không được log. Metadata store giữ canonical immutable plan tối đa 24 giờ để hỗ trợ confirmation/retry, plan hết hạn xác nhận sau 15 phút.
+Upload chỉ qua Java API. Chỉ ADMIN có quyền trên target warehouse được validate/execute (T-5.1.1; dự án chỉ có vai trò ADMIN/ANALYST/VIEWER, ANALYST/VIEWER chỉ xem danh sách run); mọi operation có audit và correlation ID. File tối đa 2 MiB, phần mở rộng `.sql`, tối đa 1000 statements, 500 columns/object, 10000 INSERT rows và 100000 literal values; query timeout 20 giây mỗi câu lệnh và execution deadline 60 giây. Queue tối đa 2 workers và 16 jobs chờ; queue đầy tạo run `FAILED` với `SQL_IMPORT_CAPACITY`. Filename chỉ dùng để kiểm tra extension, không được resolve thành filesystem path. Raw SQL không được log. Metadata store giữ canonical immutable plan tối đa 24 giờ để hỗ trợ confirmation/retry, plan hết hạn xác nhận sau 15 phút.
 
 | Method/path | Input / output |
 |---|---|
@@ -127,6 +127,17 @@ Upload chỉ qua Java API. Chỉ ADMIN/OPERATOR có quyền trên target warehou
 `ImportRun`: `{runId,planId,warehouseId,targetSchema,sourceDialect,targetEngine,status,statementCount,completedStatements,rowsAffected,createdAt,completedAt,steps,error}`. `status` is `RUNNING|SUCCESS|PARTIAL|FAILED`; each step is `{index,kind,objectName,status,rowsAffected,error}`, and step status is `PENDING|RUNNING|SUCCESS|FAILED|SKIPPED|ROLLED_BACK`. `PARTIAL` explicitly reports engines (notably MySQL implicit DDL commit) that may retain earlier-created objects after a later statement fails; user must inspect and clean the dedicated target namespace before retrying. A `RUNNING` import older than 15 minutes is recovered as `PARTIAL` with `SQL_IMPORT_INTERRUPTED` and `error.details.outcomeUnknown=true`; the client must inspect the namespace and must not auto-retry. Idempotency key is scoped to authenticated subject; reusing it with the same plan returns the same run, and using it for another plan is `409 INVALID_REQUEST`.
 
 Mỗi warehouse cấu hình writer riêng cho ingestion (`ingestionUsername`, write-only `ingestionCredentialReference`) và SQL Import (`importUsername`, write-only `importCredentialReference`). Credential reference dạng `env:NAME` trỏ tới secret do deployment quản trị; không bao giờ trả về API. Các writer phải được cấp quyền tối thiểu bởi DBA/provisioning riêng; Java không giả định các username/global password giống nhau giữa warehouse. Reader/query principal chỉ SELECT. PostgreSQL/SQL Server `targetSchema` phải được provision và cấp quyền; MySQL dùng `targetSchema` như database/catalog đích. CREATE SCHEMA trong file chỉ được chấp nhận như declaration trùng target, không dùng để mở rộng quyền. Cú pháp chưa hỗ trợ bị từ chối rõ ràng, không silently skip hoặc fallback thực thi nguyên văn. Cross-dialect sinh DDL từ canonical model; parser canonicalize PK/FK/UNIQUE/INDEX, identity/default và scalar types; INSERT literals luôn bind parameters. Các constraints/types chỉ được thực thi khi có mặt trong plan preview. Transaction, rollback/recovery và partial-import semantics khác nhau theo engine và được trả trong trạng thái run.
+
+## Nạp file dữ liệu (mandatory, T-5.3.2)
+
+API công khai `/warehouse/ingestion/files*`, các kiểu FileUpload/FilePlan/FileRun và parser nội bộ `POST /internal/v1/parse` được chốt chung tại [file-ingestion.md](file-ingestion.md); Java triển khai đúng contract đó. Bổ sung từ phía Java:
+- Ghi bằng **import writer** của warehouse, không bao giờ bằng reader; `GET /files/targets` hỏi quyền CREATE thật trên CSDL.
+- Khi SUCCESS, Java đếm lại số dòng bằng reader rồi đăng ký dataset `ACTIVE` cho bảng `_mart` với `provenance {kind:FILE_UPLOAD,fileType,sha256,runId}` (US-5.1 AC4, US-5.2 AC4).
+- Cấu hình: `FILE_SERVICE_URL`, `FILE_SERVICE_TOKEN` (≥32 ký tự), `FILE_UPLOAD_DIRECTORY` (mặc định `.local/uploads`). Thiếu cấu hình → `503 FILE_SERVICE_UNAVAILABLE`.
+
+### Tài khoản ghi của warehouse (T-5.2.1)
+
+`POST/PATCH /warehouses` nhận thêm cặp `importUsername` + `importCredentialReference` và `ingestionUsername` + `ingestionCredentialReference`; mỗi cặp phải đủ cả hai hoặc bỏ trống cả hai (gửi chuỗi rỗng để gỡ), reference phải là `env:NAME` tồn tại trên server. Response chỉ ADMIN thấy username; reference không bao giờ trả về. Thiếu import writer → SQL import `409 WAREHOUSE_CONNECTION_ERROR` "chưa cấu hình credential ghi riêng cho SQL Import", nạp file 400; thiếu ingestion writer → kiểm tra nguồn nạp báo lỗi rõ ràng.
 
 ## Evaluation
 

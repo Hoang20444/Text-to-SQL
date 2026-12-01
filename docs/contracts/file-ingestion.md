@@ -2,7 +2,7 @@
 
 Java remains the only public API and warehouse writer. The private parser receives bytes, never credentials. A file is parsed in full, all columns/types inferred, then shown as a bounded preview; no manual INSERT/row-entry workflow is required.
 
-Base: `/api/v1/warehouse/ingestion`. All writes require ADMIN or OPERATOR and target warehouse authorization. Upload ownership is private to its actor (ADMIN may inspect); a target grant is checked again before confirm and execution. Unsupported/malformed files fail closed before creating tables. `.sql` uses the existing SQL Import flow, never this parser.
+Base: `/api/v1/warehouse/ingestion`. All writes require ADMIN or ANALYST (US-5.3 is for the data analyst; this project has no OPERATOR role) and target warehouse authorization. Upload ownership is private to its actor (ADMIN may inspect); a target grant is checked again before confirm and execution. Unsupported/malformed files fail closed before creating tables. `.sql` uses the existing SQL Import flow, never this parser.
 
 ## Formats and bounds
 
