@@ -32,6 +32,9 @@ def init():
                 "NLA_IMPORT_PG_PASSWORD",
                 "NLA_IMPORT_MYSQL_PASSWORD",
                 "NLA_IMPORT_MSSQL_PASSWORD",
+                "NLA_PIPELINE_PG_PASSWORD",
+                "NLA_PIPELINE_MYSQL_PASSWORD",
+                "NLA_PIPELINE_MSSQL_PASSWORD",
                 "METADATA_PASSWORD",
                 "LOCAL_API_TOKEN",
                 "PYTHON_AI_TOKEN",
@@ -51,6 +54,9 @@ def init():
             "NLA_IMPORT_PG_PASSWORD",
             "NLA_IMPORT_MYSQL_PASSWORD",
             "NLA_IMPORT_MSSQL_PASSWORD",
+            "NLA_PIPELINE_PG_PASSWORD",
+            "NLA_PIPELINE_MYSQL_PASSWORD",
+            "NLA_PIPELINE_MSSQL_PASSWORD",
             "PYTHON_AI_TOKEN",
             "FILE_SERVICE_TOKEN",
         )
@@ -86,14 +92,22 @@ def compose(*args, sql=None, check=True):
     return p
 
 
-def execute(engine, sql, db=None, reader=False, importer=False):
+def execute(engine, sql, db=None, reader=False, importer=False, writer=False):
     vals = init()
     if engine == "POSTGRESQL":
-        user = "nla_importer" if importer else "nla_reader" if reader else "nla_provisioner"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "nla_provisioner"
+        )
         password_key = (
-            "NLA_IMPORT_PG_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_PG_PASSWORD" if reader else "NLA_PG_ADMIN_PASSWORD"
+            "NLA_PIPELINE_PG_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_PG_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_PG_PASSWORD" if reader else "NLA_PG_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
@@ -115,11 +129,19 @@ def execute(engine, sql, db=None, reader=False, importer=False):
         ]
         env = dict(os.environ, PGPASSWORD=password)
     elif engine == "MYSQL":
-        user = "nla_importer" if importer else "nla_reader" if reader else "root"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "root"
+        )
         password_key = (
-            "NLA_IMPORT_MYSQL_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_MYSQL_PASSWORD" if reader else "NLA_MYSQL_ADMIN_PASSWORD"
+            "NLA_PIPELINE_MYSQL_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_MYSQL_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_MYSQL_PASSWORD" if reader else "NLA_MYSQL_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
@@ -133,14 +155,24 @@ def execute(engine, sql, db=None, reader=False, importer=False):
             "--skip-column-names",
             "-u",
             user,
-        ] + ([db or "nla_import"] if db or importer else [])
+        ] + (
+            [db or ("nla_chinook" if writer else "nla_import")] if db or importer or writer else []
+        )
         env = dict(os.environ, MYSQL_PWD=password)
     else:
-        user = "nla_importer" if importer else "nla_reader" if reader else "sa"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "sa"
+        )
         password_key = (
-            "NLA_IMPORT_MSSQL_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_MSSQL_PASSWORD" if reader else "NLA_MSSQL_ADMIN_PASSWORD"
+            "NLA_PIPELINE_MSSQL_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_MSSQL_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_MSSQL_PASSWORD" if reader else "NLA_MSSQL_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
