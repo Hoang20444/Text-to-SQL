@@ -4,7 +4,7 @@ Baseline `module/data-quality-and-ai-reliability`2026-10-21. Addresses the exist
 
 ## Quality rules
 
-Product route `/quality`, scoped to selected Warehouse/Dataset. Authenticated reads require dataset/warehouse grants. ADMIN/OPERATOR may manage rules and run checks, with resource grants; VIEWER/ANALYST cannot mutate/run. Java resolves physical references from the current authorized catalog, engine from registry. Never trust request schema/dialect/SQL. Configuration has `revision:string` optimistic concurrency; changing metadata cannot silently bind a rule to a different object.
+Product route `/quality`, scoped to selected Warehouse/Dataset. Authenticated reads require dataset/warehouse grants. ADMIN may manage rules and run checks, with resource grants (this project has no OPERATOR role); VIEWER/ANALYST cannot mutate/run. Java resolves physical references from the current authorized catalog, engine from registry. Never trust request schema/dialect/SQL. Configuration has `revision:string` optimistic concurrency; changing metadata cannot silently bind a rule to a different object.
 
 GET `/datasets/{id}/quality/rules` → `{datasetId,revision,rules:Rule[]}`. Empty configuration revision `0`. PUT same URL body `{revision,rules}` →same envelope; atomic replace, max20 rules, unique identifier `ruleId` (ASCII letters/digits/_/-,1..80). Rule `{ruleId,name,type,table:TableRef,column?:string,min?:string,max?:string,values?:string[],referenceTable?:TableRef,referenceColumn?:string,enabled:boolean}`. name1..120, strict fields per type. TableRef `{schema,name}` exact authorized physical identity; bounds serialized decimal strings, finite no exponent, max100 characters/precision38/scale18; ROW_COUNT bounds are integers0..9223372036854775807. Types:
 
