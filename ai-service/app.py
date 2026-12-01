@@ -1489,6 +1489,34 @@ async def business_action(action: str, req: Request, authorization: str = Header
         raise Controlled("SEMANTIC_MODEL_INVALID", 422) from None
 
 
+class TransformColumn(Strict):
+    name: str = Field(min_length=1, max_length=256)
+    dataType: str = Field(min_length=1, max_length=100)
+    nullable: bool = True
+
+
+class TransformInput(Strict):
+    correlationId: str = Field(min_length=1, max_length=100)
+    sqlDialect: Dialect = Field(strict=False)
+    columns: list[TransformColumn] = Field(min_length=1, max_length=200)
+    transform: dict[str, Any]
+
+
+@app.post("/internal/v1/transform-plan")
+async def transform_plan(req: Request, authorization: str = Header(default="")):
+    from wren.nla_planning import DatasetPlanningError
+    from wren.nla_transform import TransformCompiler
+
+    raw = await private_json(req, authorization)
+    try:
+        data = TransformInput.model_validate(raw)
+        return TransformCompiler.compile(
+            [col.model_dump() for col in data.columns], data.transform, data.sqlDialect.value
+        )
+    except (ValidationError, DatasetPlanningError, KeyError, TypeError):
+        raise Controlled("SEMANTIC_MODEL_INVALID", 422)
+
+
 @app.post("/internal/v1/semantic-assist")
 async def semantic_assist(req: Request, authorization: str = Header(default="")):
     from semantic_assist import AssistInput, propose

@@ -13,6 +13,7 @@ import knowledge
 from app import Context, Example, Input, app, recalled_example_is_valid
 from wren.nla_business import BusinessCompiler
 from wren.nla_planning import DatasetPlanningError
+from wren.nla_transform import TransformCompiler
 
 TOKEN = "workbench-tests-private-service-token-32-characters"
 DIALECTS = ["POSTGRESQL", "MYSQL", "SQL_SERVER"]
@@ -182,6 +183,75 @@ def test_business_invalid_selection_has_controlled_error(selection):
         BusinessCompiler(semantic_context(), "POSTGRESQL").compile(selection)
 
 
+COLUMNS = [
+    {"name": "category", "dataType": "STRING", "nullable": True},
+    {"name": "amount", "dataType": "DECIMAL", "nullable": True},
+]
+
+
+def transform():
+    return {
+        "columns": [
+            {"name": "category", "expression": "UPPER(category)"},
+            {"name": "total", "expression": "SUM(amount)"},
+        ],
+        "filter": "amount >= 1",
+        "groupBy": ["UPPER(category)"],
+    }
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_transform_compiles_independent_layer_schema(dialect):
+    result = TransformCompiler.compile(COLUMNS, transform(), dialect)
+    read = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}[dialect]
+    ast = sqlglot.parse_one(result["sql"], read=read)
+    assert result["names"] == ["category", "total"]
+    assert [table.name for table in ast.find_all(exp.Table)] == ["__nla_input"]
+    assert ast.args["where"] is not None
+    assert ast.args["group"] is not None
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "SUM(amount) + amount",
+        "SUM(SUM(amount))",
+        "SUM(amount) OVER ()",
+        "SUM(amount) FROM other",
+        "SUM(amount) LIMIT 1",
+        "SUM(amount); DROP TABLE events",
+        "SUM(amount) AS injected",
+        "SUM(secret.amount)",
+        "SUM(unknown)",
+        "LOAD_FILE('/private')",
+        "pg_read_file('/private')",
+        "(SELECT amount FROM other)",
+        "*",
+        "SUM(amount) /* explanation */",
+    ],
+)
+def test_transform_rejects_invalid_projection(expression):
+    body = transform()
+    body["columns"][1]["expression"] = expression
+    with pytest.raises(DatasetPlanningError):
+        TransformCompiler.compile(COLUMNS, body, "POSTGRESQL")
+
+
+def test_transform_rejects_missing_grouping_and_aggregate_filters():
+    body = transform()
+    body["groupBy"] = []
+    with pytest.raises(DatasetPlanningError):
+        TransformCompiler.compile(COLUMNS, body, "MYSQL")
+    body = transform()
+    body["filter"] = "SUM(amount) > 1"
+    with pytest.raises(DatasetPlanningError):
+        TransformCompiler.compile(COLUMNS, body, "SQL_SERVER")
+    body = transform()
+    body["groupBy"] = ["SUM(amount)"]
+    with pytest.raises(DatasetPlanningError):
+        TransformCompiler.compile(COLUMNS, body, "POSTGRESQL")
+
+
 @pytest.mark.parametrize("dialect", DIALECTS)
 def test_private_routes_accept_json_enum_and_reject_unknown_filter(client, dialect):
     response = client.post(
@@ -211,10 +281,21 @@ def test_private_routes_accept_json_enum_and_reject_unknown_filter(client, diale
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "SEMANTIC_MODEL_INVALID"
+    response = client.post(
+        "/internal/v1/transform-plan",
+        headers=headers(),
+        json={
+            "correlationId": "workbench-test",
+            "sqlDialect": dialect,
+            "columns": COLUMNS,
+            "transform": transform(),
+        },
+    )
+    assert response.status_code == 200, response.text
 
 
 def test_private_workbench_auth_and_correlation(client):
-    for path in ["business-plan", "business-validate", "knowledge/status"]:
+    for path in ["business-plan", "business-validate", "transform-plan", "knowledge/status"]:
         assert client.post("/internal/v1/" + path, json=envelope()).status_code == 401
     response = client.post(
         "/internal/v1/business-validate",
