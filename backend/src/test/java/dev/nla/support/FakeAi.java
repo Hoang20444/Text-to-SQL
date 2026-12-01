@@ -49,7 +49,16 @@ public final class FakeAi {
   // answerStarted counts down once a question is being answered.
   public final AtomicReference<CountDownLatch> answerGate = new AtomicReference<>();
   public volatile CountDownLatch answerStarted = new CountDownLatch(1);
+  public final AtomicReference<String> lastTransformRequest = new AtomicReference<>();
   private final HttpServer server;
+
+  private static String quote(String name, String dialect) {
+    return switch (dialect) {
+      case "MYSQL" -> "`" + name + "`";
+      case "SQL_SERVER" -> "[" + name + "]";
+      default -> "\"" + name + "\"";
+    };
+  }
 
   public FakeAi() {
     try {
@@ -109,6 +118,49 @@ public final class FakeAi {
           byte[] bytes = assistBody.get().getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(assistStatus.get(), bytes.length);
+          exchange.getResponseBody().write(bytes);
+          exchange.close();
+        });
+    // Transformation compiler (T-6.1.1): same answer shape as wren/nla_transform.py, a SELECT over
+    // the virtual "__nla_input" table. An expression containing ';' is refused like the real one.
+    server.createContext(
+        "/internal/v1/transform-plan",
+        exchange -> {
+          var request =
+              Json.read(
+                  new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          lastTransformRequest.set(Json.write(request));
+          var transform = Json.map(request.get("transform"));
+          String dialect = Json.str(request, "sqlDialect");
+          var columns = Json.objects(transform.get("columns"));
+          int code = 200;
+          Object answer;
+          if (Json.write(transform).contains(";")) {
+            code = 422;
+            answer = Json.obj("error", Json.obj("code", "SEMANTIC_MODEL_INVALID"));
+          } else {
+            String select =
+                columns.stream()
+                    .map(c -> c.get("expression") + " AS " + quote(Json.str(c, "name"), dialect))
+                    .collect(java.util.stream.Collectors.joining(", "));
+            String sql =
+                "SELECT "
+                    + select
+                    + " FROM "
+                    + quote("__nla_input", dialect)
+                    + " AS "
+                    + quote("input", dialect);
+            if (!Json.str(transform, "filter").isBlank())
+              sql += " WHERE " + transform.get("filter");
+            if (transform.get("groupBy") instanceof List<?> group && !group.isEmpty())
+              sql +=
+                  " GROUP BY " + String.join(", ", group.stream().map(Object::toString).toList());
+            answer =
+                Json.obj("sql", sql, "names", columns.stream().map(c -> c.get("name")).toList());
+          }
+          byte[] bytes = Json.write(answer).getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(code, bytes.length);
           exchange.getResponseBody().write(bytes);
           exchange.close();
         });
