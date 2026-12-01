@@ -45,6 +45,10 @@ public final class FakeAi {
   public final Map<String, String> knowledgeLastBody = new ConcurrentHashMap<>();
   public final List<Map<String, Object>> knowledgeEntries =
       Collections.synchronizedList(new ArrayList<>());
+  // When set, /text-to-sql holds its answer until the gate opens (T-6.3.1 admission tests);
+  // answerStarted counts down once a question is being answered.
+  public final AtomicReference<CountDownLatch> answerGate = new AtomicReference<>();
+  public volatile CountDownLatch answerStarted = new CountDownLatch(1);
   private final HttpServer server;
 
   public FakeAi() {
@@ -82,6 +86,15 @@ public final class FakeAi {
               new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
           lastMode.set(exchange.getRequestHeaders().getFirst("X-Execution-Mode"));
           lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+          var gate = answerGate.get();
+          if (gate != null) {
+            answerStarted.countDown();
+            try {
+              gate.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+          }
           byte[] bytes = body.get().getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(status.get(), bytes.length);
