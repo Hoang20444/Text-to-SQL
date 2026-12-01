@@ -61,23 +61,16 @@ public final class TransformationPipelineService {
   private final Store store;
   private final Adapters adapters;
   private final CatalogService catalog;
-  private final FileIngestionService files;
   private final SqlGuard guard;
   private final AiClient ai;
   private final ThreadPoolExecutor workers =
       new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));
 
   TransformationPipelineService(
-      Store store,
-      Adapters adapters,
-      CatalogService catalog,
-      FileIngestionService files,
-      SqlGuard guard,
-      AiClient ai) {
+      Store store, Adapters adapters, CatalogService catalog, SqlGuard guard, AiClient ai) {
     this.store = store;
     this.adapters = adapters;
     this.catalog = catalog;
-    this.files = files;
     this.guard = guard;
     this.ai = ai;
   }
@@ -352,10 +345,28 @@ public final class TransformationPipelineService {
     if (!"ACTIVE".equals(warehouse.get("status"))) {
       throw ApiException.bad("Warehouse đích chưa hoạt động.");
     }
-    var namespaces =
-        (List<?>) files.targets(Json.str(definition, "targetWarehouseId")).get("namespaces");
+    // The processing account (ingestion writer, US-5.2 AC2) must really be allowed to create here.
+    String id = Json.str(warehouse, "warehouseId");
+    String username = store.ingestionUsername(id);
+    String reference = store.ingestionCredential(id);
+    if (username == null || username.isBlank() || reference == null || reference.isBlank())
+      throw ApiException.bad("Warehouse đích chưa cấu hình tài khoản xử lý (ingestion writer).");
+    var writer = new java.util.LinkedHashMap<>(warehouse);
+    writer.put("username", username);
+    if ("MYSQL".equals(warehouse.get("engine"))) writer.put("database", "information_schema");
+    List<String> namespaces;
+    try (var connection =
+        adapters.get(writer).connectForWrite(writer, adapters.password(reference))) {
+      namespaces =
+          dev.nla.warehouse.WriterNamespaces.creatable(connection, Json.str(warehouse, "engine"));
+    } catch (java.sql.SQLException e) {
+      throw new ApiException(
+          HttpStatus.SERVICE_UNAVAILABLE,
+          "WAREHOUSE_CONNECTION_ERROR",
+          "Không kiểm tra được quyền của tài khoản xử lý trên warehouse đích.");
+    }
     if (!namespaces.contains(definition.get("targetSchema"))) {
-      throw ApiException.bad("Namespace đích chưa được cấp quyền CREATE cho tài khoản import.");
+      throw ApiException.bad("Tài khoản xử lý chưa có quyền tạo bảng trong namespace đích.");
     }
     return warehouse;
   }
