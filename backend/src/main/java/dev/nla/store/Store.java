@@ -117,6 +117,46 @@ public class Store {
         "SELECT credential_reference FROM warehouse WHERE id=?", String.class, id);
   }
 
+  /** Writer principal used by SQL import and file ingestion (T-5.2.1); null when not set. */
+  public String importUsername(String id) {
+    return jdbc.queryForObject(
+        "SELECT import_username FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  public String importCredential(String id) {
+    return jdbc.queryForObject(
+        "SELECT import_credential_reference FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  /** Writer principal of the transformation pipeline (T-5.2.1); null when not set. */
+  public String ingestionUsername(String id) {
+    return jdbc.queryForObject(
+        "SELECT ingestion_username FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  public String ingestionCredential(String id) {
+    return jdbc.queryForObject(
+        "SELECT ingestion_credential_reference FROM warehouse WHERE id=?", String.class, id);
+  }
+
+  public void updateImportWriter(String id, String username, String reference) {
+    jdbc.update(
+        "UPDATE warehouse SET import_username=?,import_credential_reference=?,updated_at=now()"
+            + " WHERE id=?",
+        username,
+        reference,
+        id);
+  }
+
+  public void updateIngestionWriter(String id, String username, String reference) {
+    jdbc.update(
+        "UPDATE warehouse SET ingestion_username=?,ingestion_credential_reference=?,"
+            + "updated_at=now() WHERE id=?",
+        username,
+        reference,
+        id);
+  }
+
   /** reference null keeps the stored credential reference. */
   public void updateWarehouse(Map<String, Object> doc, String reference) {
     jdbc.update(
