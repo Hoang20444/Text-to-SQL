@@ -187,6 +187,44 @@ def test_multiple_explicit_names_keep_shorter_separate_name_but_not_subphrase():
     assert {x["name"] for x in selected["tables"]} == {"device", "sensor_reading"}
 
 
+def test_exact_short_name_used_elsewhere_survives_compound_phrase():
+    tables = [table("sensor_reading"), table("sensor"), table("reading")]
+    found = table_mentions("Compare sensor_reading with sensor", tables)
+    assert found.positions == {0, 1}
+    assert found.assumptions == ()
+
+
+@pytest.mark.parametrize(
+    "engine,quote",
+    [
+        ("POSTGRESQL", '"{}"'),
+        ("MYSQL", "`{}`"),
+        ("SQL_SERVER", "[{}]"),
+    ],
+)
+def test_dotted_quoted_identifier_is_distinct_from_qualified_name(engine, quote):
+    tables = [table("sales.orders"), table("orders", "sales")]
+    literal_name = quote.format("sales.orders")
+    qualified = quote.format("sales") + "." + quote.format("orders")
+    found = table_mentions(f"Count rows in {literal_name}", tables)
+    assert found.positions == {0}
+    assert found.assumptions == ()
+    found = table_mentions(f"Count rows in {qualified}", tables)
+    assert found.positions == {1}
+    selected = select(f"Count rows in {literal_name}", context(tables), engine)
+    assert [(item["schema"], item["name"]) for item in selected["tables"]] == [
+        ("analytics", "sales.orders")
+    ]
+
+
+def test_apostrophes_inside_quoted_identifier_are_preserved():
+    name = "O'Brien's Ledger"
+    tables = [table(name), table("Ledger")]
+    found = table_mentions(f'Count rows in "{name}"', tables)
+    assert found.positions == {0}
+    assert found.assumptions == ()
+
+
 @pytest.mark.parametrize(
     "question",
     [
@@ -220,6 +258,7 @@ def test_duplicate_or_wrong_qualified_name_requires_clarification(question):
         ("How many temperatuer records?", "temperature"),
         ("Có bao nhiêu DimCustomerr?", "DimCustomer"),
         ("Count fact_order_itmes records", "fact_order_items"),
+        ("Count telemeatry_readng rows", "telemetry_reading"),
     ],
 )
 def test_unique_conservative_typo_is_explicit_uncertain_assumption(question, name):

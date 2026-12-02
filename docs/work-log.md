@@ -211,3 +211,11 @@ Commit `fix(backend): batch warehouse column discovery by schema`.
 - Tối ưu hạng mục quét metadata Sprint 2 (T-2.1.1). JDBC quét cột một lần cho mỗi schema có bảng, ghép lại theo đúng catalog/schema và tên bảng, giữ thứ tự cột gốc. Từ điển dữ liệu bỏ lần liệt kê schema bị lặp. Giữ API, mô hình, giới hạn và quyền truy cập hiện hành.
 - Trên PostgreSQL, MySQL và SQL Server, fixture có ba bảng/view trong schema cần đọc và schema/bảng gần tên chứa dấu gạch dưới. Quét theo lô trả đúng tên bảng, đúng thứ tự cột và khóa chính, với một lần gọi JDBC lấy cột so với ba lần của đường gọi cũ. Phép đo đếm lời gọi metadata, chưa đo độ trễ API toàn tuyến.
 - PASS 29 test Java 21 gồm discovery, query, registry, data quality và file ingestion trên ba engine. Test Java file ingestion dùng parser giả lập. Giữ nguyên các file Backend Sprint 8.
+
+## 2026-12-02 20:57 UTC+07 · AI và QA · module/analytics-report-and-charts
+
+Commit `fix(ai): resolve warehouse table mentions accurately and efficiently`.
+
+- Tối ưu bộ chọn ngữ cảnh Sprint 2 (T-2.1.2). Sửa nhận diện tên bảng có dấu chấm hoặc dấu nháy trong tên đã trích dẫn. Khớp cụm từ theo từ, dùng chỉ mục tên bảng, độ dài và ký tự lặp khi so khớp gần. Giữ quy tắc từ chối tên mơ hồ. Luồng này thuộc ứng dụng, không sửa Wren Engine hoặc MCP Toolbox for Databases.
+- PASS 544 test AI và profile, kiểm chứng Sprint 2 về rút 32 bảng còn 2 và giữ đường JOIN. Trên danh mục synthetic 1.001 bảng, tám câu, trung vị 7 lượt xen kẽ, thời gian CPU bộ chọn từ 161,2 xuống 20,0 ms/câu với khớp gần và từ 56,7 xuống 8,4 ms khi chỉ khớp chính xác. Kết quả chọn bảng của các câu đo bằng baseline. Chưa đo độ trễ tổng của mô hình.
+- Ollama local qwen3:4b sinh SELECT COUNT với tên album chính xác, đối chiếu SQL thực trên PostgreSQL Chinook được 347. Bản cũ và bản mới cùng phân giải albummm về public.album, nhưng model từ chối với INSUFFICIENT_CONTEXT ở cả hai. Không kiểm thử provider online.
