@@ -111,6 +111,36 @@ describe("Advanced chart transforms", () => {
       reason: "invalid-time",
     });
   });
+
+  it("preserves chronology and rank when a SQL year has a decimal scale", () => {
+    const result = snapshot(
+      [{ ...order, name: "year", dataType: "DECIMAL" }, stage, value],
+      [
+        { year: "2025.00", stage: "A", value: "7" },
+        { year: "2025.000", stage: "B", value: "10" },
+        { year: "2024.00", stage: "A", value: "9" },
+        { year: "2024.000", stage: "B", value: "4" },
+      ],
+    );
+    const bump = { ...config("bump", "year"), series: stage.name };
+    expect(prepareAdvancedChart(result, bump)).toMatchObject({
+      ok: true,
+      data: {
+        periods: [Date.UTC(2024, 0, 1), Date.UTC(2025, 0, 1)],
+        points: [
+          { series: "A", values: [1] },
+          { series: "B", values: [2] },
+          { series: "B", values: [1] },
+          { series: "A", values: [2] },
+        ],
+      },
+    });
+    result.rows[2].year = "2024.5";
+    expect(prepareAdvancedChart(result, bump)).toEqual({
+      ok: false,
+      reason: "invalid-time",
+    });
+  });
   it("orders waterfall movements with exact running totals and row provenance", () => {
     const result = snapshot(
       [stage, order, value],

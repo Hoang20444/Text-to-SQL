@@ -235,3 +235,10 @@ Commit `fix(semantic): validate conditional KPIs and index metadata accurately`.
 - Sprint 2–3. Chỉ lập chỉ mục từ tên, mô tả, đồng nghĩa và grain thật. Tránh lấy từ trang trí của metadata làm tín hiệu kéo bảng khác vào ngữ cảnh. Giữ cấu hình chọn ví dụ theo contract hiện tại.
 - Business compiler hỗ trợ CASE có kiểu và cột đã kiểm định, lưu AST công thức để tái dùng, tìm đường nối theo tầng với số đường đồng hạng có giới hạn. Hai đường cùng độ dài vẫn trả lỗi mơ hồ. Compiler tham gia kiểm bản nháp semantic-assist. API biên dịch riêng đã được kiểm qua Wren Engine; chưa nối làm caller mới trong Java. Giữ nguyên các đoạn truy vấn metadata kế thừa MCP Toolbox for Databases.
 - PASS 112 test semantic trọng tâm. KPI tổng có điều kiện qua Wren Engine 0.4.0 và tài khoản chỉ đọc khớp đối chứng độc lập trên 24 quốc gia ở PostgreSQL, MySQL và SQL Server. Tìm đường mơ hồ 16 tầng giảm 104,8 xuống 0,4 ms. Lập kế hoạch 100 metric × 35 chiều giảm 51,6 xuống 25,1 ms với SQL bằng nhau. Lập chỉ mục nguội 1.000 bảng giảm 351,5 xuống 213,6 ms. Đây là phép đo CPU thành phần.
+
+## 2026-12-02 21:26 UTC+07 · FE biểu đồ · module/analytics-report-and-charts
+
+Commit `fix(visualization): preserve explicit field roles for complex charts`.
+
+- Sprint 4. Giữ vai trò cột được nêu rõ, kiểm alias theo tên trả về, tách cột thứ tự phễu khỏi số khách và nhận năm dạng DECIMAL nguyên trong bump. Khôi phục nhóm từ snapshot đủ khi chỉ có một cách ánh xạ hợp lệ. Hiển thị yêu cầu chỉnh cột khi alias mơ hồ hoặc thiếu.
+- PASS 282 test frontend, build và Prettier. 73 Chrome PASS, gồm 22 snapshot SQL render có tooltip, 22 fixture, 22 ca từ chối và bảy ca nhiều chuỗi. Ba snapshot Ollama đã lưu mở tự động và khớp SQL. Bộ nghiệm thu sinh SQL trực tiếp được chạy riêng.

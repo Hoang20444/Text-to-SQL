@@ -14,13 +14,12 @@ import {
   catalogueKinds,
   chartTitle,
   eligibleColumns,
-  inferLongChartFields,
+  initialChartFields,
   isCatalogueKind,
   measureSlots,
   multiSeriesLimit,
   supportsMultiAxis,
   pivotCategory,
-  requestedChartFields,
   requestedChartKind,
   type CatalogueKind,
   type FieldMapping,
@@ -106,87 +105,6 @@ const boxFields = [
   { field: "upper", label: ["Râu trên", "Upper whisker"], columns: "number" },
 ] as const;
 
-function initial(
-  kind: CatalogueKind,
-  result: QueryResult,
-  hint?: ChartSpec,
-  question?: string,
-): FieldMapping {
-  const fields: FieldMapping =
-    !hint && ["stacked-bar", "grouped-bar", "bump"].includes(kind)
-      ? inferLongChartFields(result)
-      : {};
-  for (const [index, slot] of measureSlots.entries()) {
-    const column = hint?.series[index]?.column;
-    if (column) fields[slot] = column;
-  }
-  if (hint?.x) {
-    if (kind === "histogram") fields.value ??= hint.x;
-    else fields.x = hint.x;
-  }
-  if (hint?.group) fields.group = hint.group;
-  if (hint?.order) fields.order = hint.order;
-  if (question)
-    Object.assign(fields, requestedChartFields(question, kind, result.columns));
-  const definition = chartCatalogue[kind];
-  const used = new Set<string>();
-  for (const { field, columns, ...input } of definition.inputs) {
-    const options = eligibleColumns(result.columns, columns);
-    const chosen = fields[field];
-    if (
-      chosen &&
-      options.some((column) => column.name === chosen) &&
-      !used.has(chosen)
-    ) {
-      used.add(chosen);
-      continue;
-    }
-    delete fields[field];
-    const remaining = options.filter((column) => !used.has(column.name));
-    const inferred =
-      columns === "dimension"
-        ? remaining.filter((column) => column.semanticRole !== "METRIC")
-        : columns === "period"
-          ? remaining.filter(
-              (column) =>
-                column.semanticRole === "TIME" ||
-                ["DATE", "TIMESTAMP"].includes(column.dataType),
-            )
-          : remaining;
-    const named =
-      field === "order"
-        ? remaining.find((column) =>
-            /^(stage_?)?(order|index|position|step_number)$/i.test(column.name),
-          )
-        : kind === "candlestick" && field !== "x"
-          ? remaining.find(
-              (column) =>
-                column.name.toLowerCase() === input.label[1].toLowerCase(),
-            )
-          : undefined;
-    const preferred =
-      columns === "number"
-        ? inferred.filter((column) => column.semanticRole === "METRIC")
-        : columns === "dimension"
-          ? inferred.filter((column) => column.semanticRole === "DIMENSION")
-          : inferred;
-    const match =
-      named ||
-      (!("optional" in input) && field !== "order"
-        ? preferred.length === 1
-          ? preferred[0]
-          : inferred.length === 1
-            ? inferred[0]
-            : undefined
-        : undefined);
-    if (match) {
-      fields[field] = match.name;
-      used.add(match.name);
-    }
-  }
-  return fields;
-}
-
 export function ChartWorkbench({
   result,
   spec,
@@ -244,7 +162,7 @@ export function ChartWorkbench({
   >({});
   const initialFields = useMemo(
     () =>
-      initial(
+      initialChartFields(
         kind,
         result,
         suggested === kind &&
@@ -307,7 +225,7 @@ export function ChartWorkbench({
   const changes = (field: keyof FieldMapping, value: string) =>
     update((previous) => ({
       ...previous,
-      [kind]: { ...fields, [field]: value },
+      [kind]: { ...fields, [field]: value || undefined },
     }));
   const bulkSeries = (knownMetrics.length ? knownMetrics : seriesOptions).map(
     (column) => column.name,
@@ -315,7 +233,7 @@ export function ChartWorkbench({
   const selected = inputs.map(({ field }) => fields[field]).filter(Boolean);
   const missing = inputs.some(
     (input) =>
-      (!("optional" in input) || fields[input.field]) &&
+      (!("optional" in input) || fields[input.field] !== undefined) &&
       !eligibleColumns(result.columns, input.columns).some(
         (column) => column.name === fields[input.field],
       ),

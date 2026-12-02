@@ -1,4 +1,4 @@
-import type { Column, QueryResult } from "../api/schema";
+import type { ChartSpec, Column, QueryResult } from "../api/schema";
 import { parseChartTime } from "./chartPoints";
 
 export type ChartField =
@@ -278,9 +278,14 @@ export function eligibleColumns(columns: Column[], kind: ColumnKind) {
     return columns.filter(
       (column) =>
         column.semanticRole === "TIME" ||
-        ["DATE", "TIMESTAMP", "INTEGER", "BIGINT", "STRING"].includes(
-          column.dataType,
-        ),
+        [
+          "DATE",
+          "TIMESTAMP",
+          "INTEGER",
+          "BIGINT",
+          "DECIMAL",
+          "STRING",
+        ].includes(column.dataType),
     );
   if (kind === "time")
     return columns.filter(
@@ -299,6 +304,129 @@ export function chartTitle(kind: CatalogueKind, language: "vi" | "en") {
   return chartCatalogue[kind].title[language === "en" ? 1 : 0];
 }
 
+function resolveAlias(columns: Column[], name: string): string | undefined {
+  const normalized = name.normalize("NFC");
+  const exact = columns.find((column) => column.name === name);
+  if (exact) return exact.name;
+  const folded = columns.filter(
+    (column) =>
+      column.name.normalize("NFC").toLowerCase() === normalized.toLowerCase(),
+  );
+  return folded.length === 1 ? folded[0].name : undefined;
+}
+
+/** Bind explicit roles first, then recover missing roles from the result schema. */
+export function initialChartFields(
+  kind: CatalogueKind,
+  result: QueryResult,
+  hint?: ChartSpec,
+  question?: string,
+): FieldMapping {
+  const definition = chartCatalogue[kind];
+  const fields: FieldMapping = question
+    ? requestedChartFields(question, kind, result.columns)
+    : {};
+  const used = new Set(Object.values(fields).filter(Boolean));
+  const inputs = new Map(
+    definition.inputs.map((input) => [
+      input.field,
+      { ...input, options: eligibleColumns(result.columns, input.columns) },
+    ]),
+  );
+  const bind = (field: ChartField, name?: string) => {
+    const input = inputs.get(field);
+    if (Object.hasOwn(fields, field) || !name || !input) return;
+    const match = resolveAlias(result.columns, name);
+    if (
+      !match ||
+      used.has(match) ||
+      !input.options.some((column) => column.name === match)
+    )
+      return;
+    fields[field] = match;
+    used.add(match);
+  };
+  for (const [index, slot] of measureSlots.entries()) {
+    bind(slot, hint?.series[index]?.column);
+  }
+  bind(kind === "histogram" ? "value" : "x", hint?.x);
+  bind("group", hint?.group);
+  bind("order", hint?.order);
+
+  if (
+    ["stacked-bar", "grouped-bar", "bump", "line", "area"].includes(kind) &&
+    !(hint && hint.series.length > 1) &&
+    !(fields.x && fields.group && fields.value)
+  ) {
+    const inferred = inferLongChartFields(result);
+    if (
+      inferred.group &&
+      (kind !== "bump" ||
+        inputs.get("x")?.options.some((c) => c.name === inferred.x)) &&
+      (["x", "group", "value"] as const).every(
+        (field) =>
+          !Object.hasOwn(fields, field) || fields[field] === inferred[field],
+      )
+    ) {
+      bind("x", inferred.x);
+      bind("group", inferred.group);
+      bind("value", inferred.value);
+    }
+  }
+
+  // Reserve structurally named columns before counting remaining numeric options.
+  // A funnel order can be numeric without being the count plotted on the axis.
+  const orderColumns = inputs
+    .get("order")
+    ?.options.filter(
+      (column) =>
+        !used.has(column.name) &&
+        /^(?:(?:stage|step)_?(?:order|index|position|number)|order|index|position)$/i.test(
+          column.name,
+        ),
+    );
+  if (orderColumns?.length === 1) bind("order", orderColumns[0].name);
+  if (kind === "candlestick") {
+    for (const field of measureSlots) {
+      bind(field, inputs.get(field)?.label[1]);
+    }
+  }
+
+  for (const [field, input] of inputs) {
+    if (
+      Object.hasOwn(fields, field) ||
+      "optional" in input ||
+      field === "order"
+    )
+      continue;
+    const options = input.options.filter((column) => !used.has(column.name));
+    const inferred =
+      input.columns === "dimension"
+        ? options.filter((column) => column.semanticRole !== "METRIC")
+        : input.columns === "period"
+          ? options.filter(
+              (column) =>
+                column.semanticRole === "TIME" ||
+                ["DATE", "TIMESTAMP"].includes(column.dataType),
+            )
+          : options;
+    const preferred =
+      input.columns === "number"
+        ? inferred.filter((column) => column.semanticRole === "METRIC")
+        : input.columns === "dimension"
+          ? inferred.filter((column) => column.semanticRole === "DIMENSION")
+          : inferred;
+    const match =
+      preferred.length === 1
+        ? preferred[0]
+        : inferred.length === 1
+          ? inferred[0]
+          : undefined;
+    bind(field, match?.name);
+  }
+  return fields;
+}
+
 /** Resolve long trend data only when the result offers one valid role at each step. */
 export function inferLongChartFields(result: QueryResult): FieldMapping {
   if (!result.rows.length || !previewableResult(result)) return {};
@@ -313,7 +441,7 @@ export function inferLongChartFields(result: QueryResult): FieldMapping {
     return (
       /^(?:period|year|calendar_year)$/i.test(column.name) &&
       result.rows.every((row) =>
-        /^(?:1|2)[0-9]{3}$/.test(String(row[column.name])),
+        /^(?:1|2)[0-9]{3}(?:\.0+)?$/.test(String(row[column.name])),
       )
     );
   });
@@ -469,8 +597,10 @@ function withoutQuotedText(question: string, keepIdentifiers = false) {
 type RolePattern = readonly [field: ChartField, before: string, after?: string];
 
 const pointRoles: readonly RolePattern[] = [
-  ["x", "", String.raw`\s+(?:tr[uụ]c x|on the x axis)`],
-  ["value", "", String.raw`\s+(?:tr[uụ]c y|on the y axis)`],
+  ["x", "", String.raw`\s+(?:tr[uụ]c x|on the x[- ]axis)`],
+  ["x", String.raw`(?:tr[uụ]c x|x[- ]axis)(?:\s+(?:l[àa]|is)\s+|\s*:\s*)`],
+  ["value", "", String.raw`\s+(?:tr[uụ]c y|on the y[- ]axis)`],
+  ["value", String.raw`(?:tr[uụ]c y|y[- ]axis)(?:\s+(?:l[àa]|is)\s+|\s*:\s*)`],
   [
     "second",
     String.raw`(?:[đd][ộo] l[ớo]n theo|k[ií]ch th[ưu][ớo]c theo|size by)\s+`,
@@ -479,7 +609,7 @@ const pointRoles: readonly RolePattern[] = [
 ];
 
 const comboRoles: readonly RolePattern[] = [
-  ["value", String.raw`(?:c[ộo]t|bars? for)\s+`],
+  ["value", String.raw`(?:c[ộo]t(?!\s+k[ếe]t\s+h[ợo]p\b)|bars? for)\s+`],
   ["second", String.raw`(?:[đd][ưu][ờo]ng|line for)\s+`],
 ];
 
@@ -487,6 +617,11 @@ const additionalRoles: readonly RolePattern[] = [
   [
     "group",
     String.raw`(?:ph[âa]n nh[óo]m theo|m[àa]u theo|nh[óo]m chu[ỗo]i theo|colou?r by|(?:group )?series by)\s+`,
+  ],
+  ["group", "", String.raw`\s+(?:l[àa] nh[óo]m|as (?:the )?(?:series|group))`],
+  [
+    "order",
+    String.raw`(?:c[ộo]t th[ứu] t[ựu]|(?:stage |step )?order column)[\s:]+`,
   ],
   [
     "volume",
@@ -498,7 +633,7 @@ const additionalRoles: readonly RolePattern[] = [
   ],
 ];
 
-/** Apply only explicit role assignments to actual output aliases. */
+/** Empty bindings mean an explicit request could not be resolved uniquely. */
 export function requestedChartFields(
   question: string,
   kind: CatalogueKind,
@@ -507,34 +642,44 @@ export function requestedChartFields(
   const source = withoutQuotedText(
     currentQuestion(question).normalize("NFC"),
     true,
-  ).toLowerCase();
+  );
   const alias = String.raw`([\p{L}_][\p{L}\p{N}_]*)`;
   const roles = [
     ...additionalRoles,
     ...(kind === "combo" ? comboRoles : []),
     ...(["bubble", "scatter"].includes(kind) ? pointRoles : []),
   ];
-  const mapping: FieldMapping = {};
+  const aliasesByField = new Map<ChartField, Set<string>>();
   for (const [field, before, after = ""] of roles) {
-    const input = chartCatalogue[kind].inputs.find(
-      (item) => item.field === field,
-    );
-    if (!input) continue;
+    if (!chartCatalogue[kind].inputs.some((item) => item.field === field))
+      continue;
     const rule = new RegExp(
       String.raw`(?<![\p{L}\p{N}_])` +
         before +
         alias +
         after +
         String.raw`(?![\p{L}\p{N}_])`,
-      "gu",
+      "giu",
     );
-    const aliases = new Set(
-      [...source.matchAll(rule)].map((match) => match[1]),
+    for (const match of source.matchAll(rule)) {
+      const aliases = aliasesByField.get(field) ?? new Set<string>();
+      aliases.add(match[1]);
+      aliasesByField.set(field, aliases);
+    }
+  }
+  const mapping: FieldMapping = {};
+  for (const input of chartCatalogue[kind].inputs) {
+    const aliases = aliasesByField.get(input.field);
+    if (!aliases) continue;
+    const eligible = new Set(
+      eligibleColumns(columns, input.columns).map(({ name }) => name),
     );
-    const matches = eligibleColumns(columns, input.columns).filter((column) =>
-      aliases.has(column.name.normalize("NFC").toLowerCase()),
+    const matches = new Set(
+      [...aliases].map((alias) => resolveAlias(columns, alias)),
     );
-    if (matches.length === 1) mapping[field] = matches[0].name;
+    const match = matches.values().next().value;
+    mapping[input.field] =
+      matches.size === 1 && match && eligible.has(match) ? match : "";
   }
   return mapping;
 }

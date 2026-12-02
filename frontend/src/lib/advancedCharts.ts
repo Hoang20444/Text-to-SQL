@@ -164,13 +164,13 @@ function temporal(column: Column) {
 export function canUseBumpPeriod(column: Column) {
   return (
     temporal(column) ||
-    ["INTEGER", "BIGINT", "STRING"].includes(column.dataType)
+    ["INTEGER", "BIGINT", "DECIMAL", "STRING"].includes(column.dataType)
   );
 }
 
 function periodCoordinate(value: Row[string] | undefined) {
-  const year = String(value);
-  if (/^\d{4}$/.test(year)) return parseChartTime(`${year}-01-01`);
+  const year = /^(\d{4})(?:\.0+)?$/.exec(String(value))?.[1];
+  if (year) return parseChartTime(`${year}-01-01`);
   return parseChartTime(value);
 }
 

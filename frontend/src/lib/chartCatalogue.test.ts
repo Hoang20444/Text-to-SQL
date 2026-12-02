@@ -4,6 +4,7 @@ import {
   catalogueKinds,
   chartCatalogue,
   inferLongChartFields,
+  initialChartFields,
   pivotCategory,
   requestedChartFields,
   requestedChartKind,
@@ -222,7 +223,7 @@ it("maps only explicitly stated and valid bubble aliases", () => {
   });
   expect(
     requestedChartFields("category trục X, missing trục Y", "bubble", columns),
-  ).toEqual({});
+  ).toEqual({ x: "", value: "" });
 });
 
 it("ignores quoted values and earlier context when choosing a chart", () => {
@@ -289,7 +290,7 @@ it("matches explicit group, volume and rank to typed output aliases", () => {
       "candlestick",
       columns,
     ),
-  ).toEqual({});
+  ).toEqual({ volume: "" });
   expect(
     requestedChartFields(
       "Draw a bump chart for the tag 'precomputed rank: rank_by_period'.",
@@ -310,5 +311,133 @@ it("matches explicit group, volume and rank to typed output aliases", () => {
       "bump",
       columns,
     ),
-  ).toEqual({});
+  ).toEqual({ rank: "" });
+});
+
+it("reserves a funnel order alias before inferring its only count measure", () => {
+  const columns: QueryResult["columns"] = [
+    { ...result.columns[2], name: "step_number" },
+    { ...result.columns[1], name: "stage" },
+    { ...result.columns[2], name: "customers" },
+  ];
+  const rows = [
+    { stage: "Two invoices", step_number: "2", customers: "59" },
+    { stage: "Eight invoices", step_number: "8", customers: "0" },
+  ];
+  const snapshot = { ...result, columns, rows, returnedRowCount: rows.length };
+  expect(initialChartFields("funnel", snapshot)).toEqual({
+    order: "step_number",
+    x: "stage",
+    value: "customers",
+  });
+  const unclear = {
+    ...snapshot,
+    columns: [...columns, { ...columns[0], name: "stage_order" }],
+  };
+  expect(initialChartFields("funnel", unclear)).toEqual({ x: "stage" });
+});
+
+it("fills a missing long-form group on a compatible hint and respects concrete group requests", () => {
+  const hint = {
+    type: "stacked-bar",
+    title: "Revenue",
+    x: "MONTH",
+    series: [{ column: "revenue", label: "Revenue" }],
+  } as const;
+  const recommendation = { ...hint, series: [...hint.series] };
+  expect(initialChartFields("stacked-bar", result, recommendation)).toEqual({
+    x: "month",
+    group: "category",
+    value: "revenue",
+  });
+  expect(
+    initialChartFields(
+      "stacked-bar",
+      result,
+      recommendation,
+      "Vẽ biểu đồ cột chồng với missing là nhóm.",
+    ),
+  ).toEqual({ x: "month", group: "", value: "revenue" });
+  expect(
+    initialChartFields("stacked-bar", { ...result, truncated: true }),
+  ).toEqual({ x: "category", value: "revenue" });
+});
+
+it("uses exact case-sensitive aliases before unique folded resolution", () => {
+  const columns: QueryResult["columns"] = [
+    { ...result.columns[2], name: "COUNT" },
+    { ...result.columns[2], name: "count" },
+    { ...result.columns[2], name: "total" },
+  ];
+  expect(
+    requestedChartFields(
+      'Vẽ phân tán, trục X là "COUNT", total trục Y.',
+      "scatter",
+      columns,
+    ),
+  ).toEqual({ x: "COUNT", value: "total" });
+  expect(
+    requestedChartFields(
+      'Vẽ scatter, X-axis: "Count", total on the Y-axis.',
+      "scatter",
+      columns,
+    ),
+  ).toEqual({ x: "", value: "total" });
+});
+
+it("lets validated hints fill unrequested axes but preserves an explicit invalid alias", () => {
+  const columns: QueryResult["columns"] = [
+    { ...result.columns[2], name: "speed" },
+    { ...result.columns[2], name: "weight" },
+    { ...result.columns[2], name: "count" },
+  ];
+  expect(
+    initialChartFields(
+      "bubble",
+      { ...result, columns },
+      {
+        type: "bubble",
+        title: "Bubble",
+        x: "speed",
+        series: [
+          { column: "weight", label: "Weight" },
+          { column: "count", label: "Count" },
+        ],
+      },
+      "Draw a bubble chart, missing on the x axis.",
+    ),
+  ).toEqual({ x: "", value: "weight", second: "count" });
+});
+
+it("distinguishes a combo chart name from its selected bar and line measures", () => {
+  const columns: QueryResult["columns"] = [
+    result.columns[0],
+    result.columns[2],
+    { ...result.columns[2], name: "running_revenue" },
+  ];
+  expect(
+    initialChartFields(
+      "combo",
+      { ...result, columns },
+      undefined,
+      "Vẽ biểu đồ cột kết hợp đường, cột revenue và đường running_revenue.",
+    ),
+  ).toEqual({ x: "month", value: "revenue", second: "running_revenue" });
+});
+
+it("finds a four-digit period emitted as scaled exact decimal", () => {
+  expect(
+    initialChartFields("bump", {
+      ...result,
+      columns: [
+        { ...result.columns[2], name: "period" },
+        ...result.columns.slice(1),
+      ],
+      rows: result.rows.map((row) => ({
+        period: row.month === "2025-01-01" ? "2024.0000" : "2025.0000",
+        category: row.category,
+        revenue: row.revenue,
+      })),
+    }),
+  ).toEqual({ x: "period", group: "category", value: "revenue" });
 });
