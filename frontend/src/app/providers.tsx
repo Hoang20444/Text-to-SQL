@@ -18,6 +18,7 @@ import {
   type WarehouseSelection,
 } from "./warehouseSelection";
 const en: Record<string, string> = {
+  "Kho dữ liệu": "Warehouses",
   "Trang chủ": "Home",
   "Truy vấn": "Query",
   "Lịch sử truy vấn": "Query history",

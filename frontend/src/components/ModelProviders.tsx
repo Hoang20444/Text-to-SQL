@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Pencil, Plus, Save, Server, Trash2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  KeyRound,
+  Pencil,
+  Plug,
+  Plus,
+  Save,
+  Server,
+  Trash2,
+} from "lucide-react";
 import { useAuth } from "../app/auth";
+import { useRegistryCopy } from "../lib/registryCopy";
+import { formatDuration } from "../lib/format";
 import { modelProviderApi } from "../api/modelProviderApi";
 import {
   ModelProviderInputSchema,
@@ -187,6 +197,7 @@ function ProviderManager({ data }: { data: Providers }) {
               />
               {auth.can("ADMIN") && !item.readOnly && (
                 <div className="inline-actions">
+                  <TestProvider key={item.revision} provider={item} />
                   <Button
                     disabled={busy || !data.configurationAvailable}
                     onClick={() => setEditing(item)}
@@ -489,5 +500,31 @@ function ProviderForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function TestProvider({ provider }: { provider: ModelProvider }) {
+  const copy = useRegistryCopy();
+  const probe = useMutation({
+    mutationFn: () => modelProviderApi.test(provider.providerId),
+  });
+  const state = probe.data;
+  return (
+    <div className="stack">
+      <Button disabled={probe.isPending} onClick={() => probe.mutate()}>
+        <Plug size={16} />
+        {copy(probe.isPending ? "Đang kiểm tra model…" : "Kiểm tra model")}
+      </Button>
+      {probe.error && <ErrorState error={probe.error} />}
+      {state && (
+        <Notice tone={state.modelAvailable ? "success" : "warning"}>
+          {state.modelAvailable
+            ? `${copy("Model khả dụng")} · ${formatDuration(state.latencyMs)}`
+            : state.reachable
+              ? copy("Provider có phản hồi nhưng không có model này.")
+              : copy("Không thể kết nối tới provider.")}
+        </Notice>
+      )}
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { ErrorBodySchema } from "./schema";
 import { encodeId, request, requestEmpty } from "./client";
 import {
   ModelProviderDefaultSchema,
@@ -9,7 +11,24 @@ import {
   type ModelProviderUpdate,
 } from "./modelProviderSchema";
 
+const ProviderTestSchema = z.object({
+  providerId: z.string().min(1),
+  reachable: z.boolean(),
+  modelAvailable: z.boolean(),
+  latencyMs: z.number().int().nonnegative(),
+  checkedAt: z.iso.datetime({ offset: true }),
+  error: ErrorBodySchema.nullable(),
+});
+
 export const modelProviderApi = {
+  test: (id: string) =>
+    request(
+      `/settings/model-providers/${encodeId(id)}/test`,
+      ProviderTestSchema,
+      {
+        method: "POST",
+      },
+    ),
   list: (signal?: AbortSignal) =>
     request("/settings/model-providers", ModelProvidersSchema, { signal }),
   create: (body: ModelProviderInput) =>

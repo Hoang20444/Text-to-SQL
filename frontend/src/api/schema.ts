@@ -29,7 +29,8 @@ export const WarehouseSchema = z.object({
   database: z.string().optional(),
   defaultSchema: z.string().nullable().optional(),
   username: z.string().optional(),
-  ingestionUsername: z.string().optional(),
+  importUsername: z.string().nullish(),
+  ingestionUsername: z.string().nullish(),
   createdAt: time.optional(),
   updatedAt: time.optional(),
 });

@@ -5,6 +5,7 @@ import {
   BarChart3,
   Activity,
   Database,
+  Table2,
   Home,
   Settings,
   Globe2,
@@ -29,6 +30,8 @@ import { useQuery } from "@tanstack/react-query";
 export const navigation = [
   { to: "/", label: "Trang chủ", icon: Home },
   { to: "/query", label: "Truy vấn", icon: MessageCircle },
+  { to: "/catalog", label: "Data Catalog", icon: Table2 },
+  { to: "/warehouses", label: "Kho dữ liệu", icon: Database },
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },
   { to: "/monitoring", label: "Giám sát", icon: Activity },
   { to: "/settings", label: "Cài đặt", icon: Settings },
