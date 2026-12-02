@@ -11,13 +11,17 @@ import math
 import re
 import unicodedata
 import zipfile
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 MAX_ROWS = 100_000
 MAX_COLUMNS = 200
 MAX_CELL = 16_384
 MAX_CANONICAL = 75 * 1024 * 1024
+_INTEGER = re.compile(r"[+-]?(?:0|[1-9][0-9]*)")
+_DECIMAL = re.compile(r"[+-]?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_BIGINT_MIN = -(2**63)
+_BIGINT_MAX = 2**63 - 1
 FORMATS = {
     "csv",
     "tsv",
@@ -79,24 +83,37 @@ def canonical(value):
     return text
 
 
+def _decimal_type(text):
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        return "STRING"
+    _, digits, exponent = number.as_tuple()
+    if number.is_zero():
+        # Java BigDecimal stores the negated exponent as a signed 32-bit scale.
+        return "DECIMAL" if -(2**31) < exponent <= 2**31 else "STRING"
+    if len(digits) + exponent > 28:
+        return "STRING"
+    excess_scale = -exponent - 10
+    if excess_scale > 0 and (excess_scale >= len(digits) or any(digits[-excess_scale:])):
+        return "STRING"
+    return "DECIMAL"
+
+
 def value_type(value):
     if value is None or value == "":
         return None
-    if isinstance(value, bool) or str(value).lower() in {"true", "false"}:
-        return "BOOLEAN"
     text = str(value)
-    if re.fullmatch(r"[+-]?(0|[1-9][0-9]*)", text):
-        number = int(text)
-        if -(2**63) <= number < 2**63:
+    if isinstance(value, bool) or text.lower() in {"true", "false"}:
+        return "BOOLEAN"
+    if _INTEGER.fullmatch(text):
+        digits = len(text) - (text[0] in "+-")
+        if digits < 19 or (digits == 19 and _BIGINT_MIN <= int(text) <= _BIGINT_MAX):
             return "BIGINT"
-    # Leading zeros are identifiers, not quantities.
-    if re.fullmatch(r"[+-]?0[0-9]+(?:\.[0-9]+)?", text):
-        return "STRING"
-    if re.fullmatch(r"[+-]?(?:[0-9]+\.[0-9]*|[0-9]*\.[0-9]+|[0-9]+[eE][+-]?[0-9]+)", text):
-        number = Decimal(text)
-        _, digits, exponent = number.as_tuple()
-        if max(len(digits) + exponent, 0) <= 28 and max(-exponent, 0) <= 10:
-            return "DECIMAL"
+        return "DECIMAL" if digits <= 28 else "STRING"
+    # Both numeric patterns exclude leading-zero identifiers.
+    if _DECIMAL.fullmatch(text):
+        return _decimal_type(text)
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             dt.date.fromisoformat(text)
@@ -363,7 +380,9 @@ def parse(path: Path, extension: str, spool: Path, sheet=None, delimiter=None):
                 for i, value in enumerate(row):
                     value = canonical(value)
                     nulls[i] |= value is None or value == ""
-                    types[i] = merge_type(types[i], value_type(value))
+                    # STRING is terminal, but every later cell still gets validated and spooled.
+                    if types[i] != "STRING":
+                        types[i] = merge_type(types[i], value_type(value))
                     values.append(value)
                 line = encoded({"row": values}) + "\n"
                 size += len(line.encode("utf-8"))

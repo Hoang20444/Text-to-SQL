@@ -195,3 +195,11 @@ Commit `feat(visualization): refine light tooltips and simplify KPIs`.
 - Kiểm gợi ý KPI theo semantic metadata, loại cột không vẽ được khỏi đề xuất và kiểm preview cùng ngân sách snapshot. Hủy cặp tải khi có trang lỗi và tái dùng bộ định dạng số. Phép đo riêng cho 30.000 lượt định dạng từ 893 ms xuống 17 ms trên máy thử. Chưa đo ảnh hưởng đến thời gian hết một truy vấn.
 - PASS build, Prettier, 258 Vitest và 73 Chrome với tooltip thật ở 22/22 kiểu. Kiểm 24 mục cuộn trong plot ở 390 px. Chrome kiểm lại báo cáo OIDC và bốn SQL trên Chinook SQL Server, VI/EN và 390 px. Chưa thẩm định nội dung bản dịch độc lập. Backend Sprint 8 giữ nguyên.
 - Dọn 57.924 KiB trong thư mục QA, gồm 284 ảnh trùng SHA-256 đã có bản trong repo và môi trường cài Black/isort không có tiến trình sử dụng. Giữ bằng chứng gốc và các dịch vụ đang chạy.
+
+## 2026-12-02 20:53 UTC+07 · Data và QA · module/analytics-report-and-charts
+
+Commit `fix(data): infer exact numeric file types efficiently`.
+
+- Giới hạn ở parser nạp file Sprint 5 (T-5.3.1). Nhận diện ký pháp khoa học và số ngoài BIGINT khi biểu diễn chính xác bằng DECIMAL(38,10). Giữ nguyên số có số 0 ở đầu, kiểu không biểu diễn chính xác và giá trị vượt miền dưới dạng chuỗi. Dừng suy luận kiểu khi đã chốt STRING. Tất cả ô vẫn được đọc, xác thực và ghi nguyên giá trị vào spool.
+- PASS 63 test file-service/data và 2 test đánh giá cần môi trường AI. FastAPI xác thực và đọc đủ 13 định dạng. 10 ca CSV đã đối chiếu từ kiểu suy luận đến bộ chuyển đổi giá trị Java 21. Mã tích hợp thư viện và định dạng trao đổi giữ nguyên.
+- Trên hai CSV 60.000 dòng × 20 cột, trung vị 5 lượt đo parse, suy luận và ghi spool lần lượt giảm từ 1,791 s xuống 0,800 s với cột hỗn hợp và từ 1,208 s xuống 0,917 s với cột số. So với baseline `2a4e48d`, metadata và SHA-256 spool bằng nhau. Chưa đo thời gian ghi vào warehouse.
