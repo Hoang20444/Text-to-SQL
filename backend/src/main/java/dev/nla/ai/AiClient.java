@@ -25,9 +25,12 @@ public class AiClient {
     this.env = env;
   }
 
-  /** Private non-query capabilities of the AI service; only the provider status for now. */
+  /**
+   * Private non-query capabilities of the AI service: the provider status and the transformation
+   * compiler (T-6.1.1 ↔ T-6.1.2), which turns a stage definition into a guarded SELECT.
+   */
   public Map<String, Object> invoke(String path, Map<String, Object> request, int timeoutSeconds) {
-    if (!Set.of("model-provider/status").contains(path))
+    if (!Set.of("model-provider/status", "transform-plan").contains(path))
       throw ApiException.bad("Private capability không hợp lệ.");
     String base = env.getProperty("PYTHON_AI_URL", "");
     String token = env.getProperty("PYTHON_AI_TOKEN", "");
@@ -51,11 +54,23 @@ public class AiClient {
       if (response.body().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 1048576)
         throw new ApiException(HttpStatus.BAD_GATEWAY, "LLM_ERROR", "Phản hồi vượt giới hạn.");
       var body = Json.read(response.body());
-      if (response.statusCode() != 200)
+      if (response.statusCode() != 200) {
+        var error = Json.map(body.get("error"));
+        String code = Json.str(error.isEmpty() ? body : error, "code");
+        if (code.equals("SEMANTIC_MODEL_INVALID"))
+          throw new ApiException(
+              HttpStatus.UNPROCESSABLE_ENTITY,
+              code,
+              "Biểu thức biến đổi không hợp lệ: chỉ dùng cột đầu vào, hàm được phép và GROUP BY"
+                  + " khớp các cột tổng hợp.");
+        if (code.equals("INVALID_REQUEST")) throw ApiException.bad("Cấu hình xử lý không hợp lệ.");
         throw new ApiException(
             HttpStatus.SERVICE_UNAVAILABLE,
             "LLM_ERROR",
-            "Không đọc được cấu hình model từ dịch vụ xử lý.");
+            path.equals("transform-plan")
+                ? "Dịch vụ biên dịch biến đổi chưa sẵn sàng."
+                : "Không đọc được cấu hình model từ dịch vụ xử lý.");
+      }
       return body;
     } catch (ApiException exception) {
       throw exception;

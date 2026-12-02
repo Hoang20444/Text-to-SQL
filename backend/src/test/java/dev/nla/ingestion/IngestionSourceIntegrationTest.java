@@ -314,4 +314,91 @@ class IngestionSourceIntegrationTest {
         .andExpect(status().is4xxClientError())
         .andExpect(jsonPath("$.error.message").isNotEmpty());
   }
+
+  private String createSource() throws Exception {
+    String body =
+        as(TestJwt.admin(), post("/api/v1/warehouse/ingestion/sources"), source())
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+    return Json.str(Json.read(body), "sourceId");
+  }
+
+  private int count(String table) {
+    return jdbc.queryForObject("SELECT count(*) FROM pipeline." + table, Integer.class);
+  }
+
+  /** T-6.1.2: one run fills the four layers in one transaction and is idempotent per key. */
+  @Test
+  void runCopiesTheSourceThroughFourLayers() throws Exception {
+    jdbc.execute(
+        "TRUNCATE pipeline.raw_orders, pipeline.stage_orders, pipeline.wh_orders, pipeline.mart_orders");
+    String sourceId = createSource();
+    var request =
+        Json.obj(
+            "warehouseId", "wh-pipe",
+            "datasetId", "ds-target",
+            "sourceId", sourceId,
+            "idempotencyKey", "run-1");
+    String body =
+        as(TestJwt.admin(), post("/api/v1/warehouse/ingestion/run"), request)
+            .andExpect(status().isAccepted())
+            .andReturn()
+            .getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+    var run = Json.read(body);
+    assertThat(run.get("status")).isEqualTo("SUCCESS");
+    assertThat(((Number) run.get("rowsWritten")).intValue()).isEqualTo(3);
+    assertThat(Json.objects(run.get("steps")))
+        .extracting(s -> s.get("stage") + ":" + s.get("status"))
+        .containsExactly("RAW:SUCCESS", "STAGING:SUCCESS", "WAREHOUSE:SUCCESS", "MART:SUCCESS");
+    for (String table : List.of("raw_orders", "stage_orders", "wh_orders", "mart_orders"))
+      assertThat(count(table)).as(table).isEqualTo(3);
+
+    // The same key and payload returns the same run instead of loading twice.
+    as(TestJwt.admin(), post("/api/v1/warehouse/ingestion/run"), request)
+        .andExpect(jsonPath("$.runId").value(run.get("runId")));
+    assertThat(count("mart_orders")).isEqualTo(3);
+    as(TestJwt.analyst(), get("/api/v1/warehouse/ingestion/runs"), null)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].runId").value(run.get("runId")));
+    as(TestJwt.analyst(), get("/api/v1/warehouse/ingestion/runs/" + run.get("runId")), null)
+        .andExpect(status().isOk());
+    as(TestJwt.analyst(), post("/api/v1/warehouse/ingestion/run"), request)
+        .andExpect(status().isForbidden());
+  }
+
+  /** A failure in the last layer rolls back every layer: no partial pipeline output. */
+  @Test
+  void failedLayerRollsBackTheWholeRun() throws Exception {
+    jdbc.execute(
+        "TRUNCATE pipeline.raw_orders, pipeline.stage_orders, pipeline.wh_orders, pipeline.mart_orders");
+    String sourceId = createSource();
+    jdbc.execute("REVOKE INSERT ON pipeline.mart_orders FROM nla_ingestor");
+    try {
+      String body =
+          as(
+                  TestJwt.admin(),
+                  post("/api/v1/warehouse/ingestion/run"),
+                  Json.obj(
+                      "warehouseId", "wh-pipe",
+                      "datasetId", "ds-target",
+                      "sourceId", sourceId,
+                      "idempotencyKey", "run-fail"))
+              .andReturn()
+              .getResponse()
+              .getContentAsString(StandardCharsets.UTF_8);
+      var run = Json.read(body);
+      assertThat(run.get("status")).isEqualTo("FAILED");
+      assertThat(body).doesNotContain("permission denied", "PSQLException", "ingest-secret");
+      for (String table : List.of("raw_orders", "stage_orders", "wh_orders", "mart_orders"))
+        assertThat(count(table)).as(table).isZero();
+      assertThat(Json.objects(run.get("steps")))
+          .extracting(s -> s.get("status"))
+          .contains("ROLLED_BACK");
+    } finally {
+      jdbc.execute("GRANT INSERT ON pipeline.mart_orders TO nla_ingestor");
+    }
+  }
 }

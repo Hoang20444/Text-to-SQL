@@ -10,11 +10,11 @@ import java.time.*;
 import java.util.*;
 
 /** Canonical file values never become SQL literals. */
-final class FileTypes {
-  static final Set<String> TYPES =
+public final class FileTypes {
+  public static final Set<String> TYPES =
       Set.of("STRING", "BIGINT", "DECIMAL", "BOOLEAN", "DATE", "TIMESTAMP");
 
-  static String hash(String text) {
+  public static String hash(String text) {
     try {
       return HexFormat.of()
           .formatHex(
@@ -24,7 +24,7 @@ final class FileTypes {
     }
   }
 
-  static Object convert(Object value, Map<String, Object> column) {
+  public static Object convert(Object value, Map<String, Object> column) {
     String type = Json.str(column, "dataType");
     if (value == null || (!type.equals("STRING") && value.toString().isEmpty())) {
       if (Boolean.FALSE.equals(column.get("nullable")))
@@ -75,7 +75,7 @@ final class FileTypes {
     };
   }
 
-  static String sqlType(String type, String engine) {
+  public static String sqlType(String type, String engine) {
     return switch (type) {
       case "STRING" ->
           engine.equals("MYSQL")
@@ -93,7 +93,8 @@ final class FileTypes {
     };
   }
 
-  static void bind(PreparedStatement statement, int index, Object value) throws SQLException {
+  public static void bind(PreparedStatement statement, int index, Object value)
+      throws SQLException {
     if (value == null) statement.setObject(index, null);
     else if (value instanceof LocalDate date) statement.setDate(index, java.sql.Date.valueOf(date));
     else if (value instanceof LocalDateTime time)
