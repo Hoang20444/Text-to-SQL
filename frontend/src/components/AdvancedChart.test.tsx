@@ -96,6 +96,40 @@ describe("Advanced charts from real query snapshots", () => {
     expect(table.getByRole("cell", { name: "0 (0%)" })).toBeVisible();
   });
 
+  it("places advanced metric values and source rows in an escaped HTML tooltip", () => {
+    render(
+      <AdvancedChart
+        result={snapshot(
+          [category, position, { ...volume, unit: "orders" }],
+          [
+            { stage: "<em>Visits</em>", position: 1, volume: 20 },
+            { stage: "Checkout", position: 2, volume: 5 },
+          ],
+        )}
+        language="en"
+        numberLocale="en-US"
+        config={{
+          kind: "funnel",
+          dimension: category.name,
+          measures: [volume.name],
+          order: position.name,
+        }}
+      />,
+    );
+    const tooltip = vi.mocked(RuntimeChart).mock.lastCall![0].option
+      .tooltip as {
+      renderMode: string;
+      formatter: (payload: unknown) => string;
+    };
+    expect(tooltip.renderMode).toBe("html");
+    const content = tooltip.formatter({ data: { pointIndex: 0 } });
+    expect(content).toContain("&lt;em&gt;Visits&lt;/em&gt;");
+    expect(content).not.toContain("<em>Visits</em>");
+    expect(content).toContain("20 orders");
+    expect(content).toContain("100%");
+    expect(content).toContain("Source row");
+  });
+
   it("uses distinct ECharts calendar regions and plots a warehouse zero while excluding null", () => {
     const result = snapshot(
       [day, volume],
@@ -382,12 +416,14 @@ describe("Advanced charts from real query snapshots", () => {
         y: [70, -10, 0],
         hovertext: [
           expect.stringContaining(
-            "Absolute level<br>Input value  70<br>Cumulative  70",
+            "Step type  <b>Absolute level</b><br>Input value  <b>70</b><br>Cumulative  <b>70</b>",
           ),
           expect.stringContaining(
-            "Change<br>Input value  -10<br>Cumulative  60",
+            "Step type  <b>Change</b><br>Input value  <b>-10</b><br>Cumulative  <b>60</b>",
           ),
-          expect.stringContaining("Total<br>Input value  —<br>Cumulative  60"),
+          expect.stringContaining(
+            "Step type  <b>Total</b><br>Input value  <b>—</b><br>Cumulative  <b>60</b>",
+          ),
         ],
       },
     ]);

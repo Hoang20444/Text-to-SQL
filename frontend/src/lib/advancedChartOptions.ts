@@ -7,6 +7,11 @@ import {
 } from "./advancedCalendar";
 import type { AdvancedChartData, AdvancedPoint } from "./advancedCharts";
 import { chartNumberScale } from "./chartPoints";
+import {
+  chartTooltipHtml,
+  lightChartTooltip,
+  type TooltipRow,
+} from "./chartTooltip";
 
 type ChartWords = {
   rank: string;
@@ -60,13 +65,21 @@ function html(value: string) {
     .replaceAll(">", "&gt;");
 }
 
-function tooltipText(point: AdvancedPoint, format: Formatters) {
-  return [
-    plain(format.point(point) + (point.series ? ` · ${point.series}` : "")),
-    ...format
-      .values(point)
-      .map((value, index) => plain(`${format.headers[index]}  ${value}`)),
-  ].join("\n");
+function tooltipRows(
+  point: AdvancedPoint,
+  format: Formatters,
+  colors: readonly (string | undefined)[] = [],
+): TooltipRow[] {
+  return format.values(point).map((value, index) => ({
+    label: format.headers[index],
+    value,
+    color: colors[index],
+  }));
+}
+
+function pointHeading(point: AdvancedPoint, format: Formatters) {
+  const name = format.point(point);
+  return point.series ? `${name} · ${point.series}` : name;
 }
 
 function zoom(
@@ -103,7 +116,7 @@ const base: EChartsOption = {
     fontSize: 11,
   },
   grid: { top: 30, right: 32, bottom: 44, left: 75, containLabel: true },
-  tooltip: { trigger: "item", renderMode: "richText", confine: true },
+  tooltip: { ...lightChartTooltip, trigger: "item" },
 };
 
 export function buildAdvancedECharts(
@@ -146,6 +159,24 @@ export function buildAdvancedECharts(
     splitLine: { lineStyle: { color: gridColor } },
     name: data.unit,
   };
+  const groupColors = new Map(
+    data.groups?.map((group, index) => [
+      group,
+      palette[index % palette.length],
+    ]),
+  );
+  const boxGroupColors = new Map<string | undefined, string>();
+  if (data.kind === "box") {
+    for (const { series } of points) {
+      if (!boxGroupColors.has(series))
+        boxGroupColors.set(
+          series,
+          series === undefined
+            ? blue
+            : palette[boxGroupColors.size % palette.length],
+        );
+    }
+  }
   const details = (payload: unknown) => {
     const info = (Array.isArray(payload) ? payload[0] : payload) as
       | {
@@ -156,42 +187,92 @@ export function buildAdvancedECharts(
           };
           dataIndex?: number;
           seriesType?: string;
+          color?: unknown;
         }
       | undefined;
     const pointIndex = info?.data?.pointIndex ?? info?.dataIndex;
-    const point = typeof pointIndex === "number" && points[pointIndex];
+    if (typeof pointIndex !== "number") return "";
+    const point = points[pointIndex];
     if (!point) return "";
+    const heading = pointHeading(point, format);
     if (data.kind === "box" && info?.seriesType === "scatter") {
       const sample = info.data?.sample;
       if (!sample) return "";
-      return [
-        plain(format.point(point) + (point.series ? ` · ${point.series}` : "")),
-        `${sample.outside ? format.words.outliers : format.words.observation}  ${plain(format.sample(sample.original))}`,
-        `${format.words.observedRow}  ${format.number(sample.row + 1)}`,
-      ].join("\n");
+      return chartTooltipHtml(heading, [
+        {
+          label: sample.outside
+            ? format.words.outliers
+            : format.words.observation,
+          value: format.sample(sample.original),
+          color: sample.outside ? red : "#214a83",
+        },
+        {
+          label: format.words.observedRow,
+          value: format.number(sample.row + 1),
+        },
+      ]);
     }
     const tied =
       point.time === undefined
         ? []
         : (rankPeers.get(point.time)?.get(point.values[0]) ?? []);
-    if (tied.length > 1)
-      return tied
-        .map((candidate) => tooltipText(candidate, format))
-        .join("\n\n");
-    const summary = tooltipText(point, format);
-    if (data.kind !== "anomaly") return summary;
-    const median = data.baseline!;
-    const unit = data.unit ? ` ${plain(data.unit)}` : "";
-    const lines = [
-      summary,
-      `${format.words.baseline}  ${format.number(median)}${unit}`,
-    ];
-    if (data.threshold !== undefined) {
-      const low = format.number(median - data.threshold);
-      const high = format.number(median + data.threshold);
-      lines.push(`${format.words.thresholdBand}  ${low}–${high}${unit}`);
+    if (tied.length > 1) {
+      return chartTooltipHtml(
+        format.point(point),
+        tied.flatMap((candidate) => {
+          const values = format.values(candidate);
+          return [
+            {
+              label: candidate.series ?? format.headers[0],
+              value: values[0],
+              color: candidate.series
+                ? groupColors.get(candidate.series)
+                : undefined,
+            },
+            { label: format.words.rank, value: values[1] },
+          ];
+        }),
+      );
     }
-    return lines.join("\n");
+    const candleColor =
+      point.values[3] > point.values[0]
+        ? green
+        : point.values[3] < point.values[0]
+          ? red
+          : "#617690";
+    const colors = {
+      waterfall: [],
+      pareto: [
+        pointIndex < data.paretoLeadingCount! ? blue : "#a4b5cf",
+        "#85561c",
+      ],
+      funnel: [palette[pointIndex % palette.length]],
+      box: [boxGroupColors.get(point.series)],
+      bump: [point.series ? groupColors.get(point.series) : undefined],
+      candlestick: [candleColor, undefined, undefined, candleColor, "#7890aa"],
+      anomaly: [point.flagged ? red : blue],
+      calendar: [typeof info?.color === "string" ? info.color : blue],
+    }[data.kind];
+    const rows = tooltipRows(point, format, colors);
+    if (data.kind === "anomaly") {
+      const median = data.baseline!;
+      const unit = data.unit ? ` ${data.unit}` : "";
+      rows.push({
+        label: format.words.baseline,
+        value: `${format.number(median)}${unit}`,
+        color: "#7792b8",
+      });
+      if (data.threshold !== undefined) {
+        const low = format.number(median - data.threshold);
+        const high = format.number(median + data.threshold);
+        rows.push({
+          label: format.words.thresholdBand,
+          value: `${low}–${high}${unit}`,
+          color: "#a6b9d9",
+        });
+      }
+    }
+    return chartTooltipHtml(heading, rows);
   };
   const tooltip = {
     ...base.tooltip,
@@ -400,7 +481,6 @@ export function buildAdvancedECharts(
 
   if (data.kind === "box") {
     const nested = points.some((point) => point.series !== undefined);
-    const shades = [...new Set(points.map((point) => point.series))];
     const visiblePoints = settings.compact ? 4 : 8;
     const spaced = points.length > visiblePoints;
     const samples = (outside: boolean) =>
@@ -447,9 +527,7 @@ export function buildAdvancedECharts(
             type: "boxplot",
             boxWidth: [12, 48],
             data: points.map((point, pointIndex) => {
-              const color = nested
-                ? palette[shades.indexOf(point.series) % palette.length]
-                : blue;
+              const color = boxGroupColors.get(point.series) ?? blue;
               return {
                 pointIndex,
                 value: point.values.slice(0, 5),
@@ -923,9 +1001,20 @@ export function buildWaterfall(data: AdvancedChartData, format: Formatters) {
               : "",
         ),
         textposition: "outside",
-        hovertext: data.points.map((point) =>
-          html(tooltipText(point, format)).replaceAll("\n", "<br>"),
-        ),
+        hovertext: data.points.map((point) => {
+          const color =
+            point.waterfallMeasure !== "relative"
+              ? blue
+              : Number(point.original[0]) >= 0
+                ? green
+                : red;
+          return [
+            `<span style="color:${color}">●</span> <b>${html(pointHeading(point, format))}</b>`,
+            ...tooltipRows(point, format).map(
+              ({ label, value }) => `${html(label)}  <b>${html(value)}</b>`,
+            ),
+          ].join("<br>");
+        }),
         hoverinfo: "text",
         connector: { line: { color: "#8da3c0", dash: "dot" } },
         increasing: { marker: { color: green } },
@@ -937,6 +1026,12 @@ export function buildWaterfall(data: AdvancedChartData, format: Formatters) {
     layout: {
       height: 368,
       showlegend: false,
+      hoverlabel: {
+        bgcolor: "#ffffff",
+        bordercolor: "#c8d7e8",
+        font: { color: ink, family: "Be Vietnam Pro, sans-serif", size: 12 },
+        align: "left",
+      },
       waterfallgap: 0.31,
       margin: { l: 66, r: 23, t: 27, b: 76 },
       xaxis: {

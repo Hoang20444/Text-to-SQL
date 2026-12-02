@@ -332,27 +332,67 @@
 }
 
 .bi-chart .bi-chart-kpi {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  position: relative;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  padding: 16px clamp(12px, 2vw, 22px);
+  min-width: 0;
   min-height: auto;
-  padding: 19px 16px;
   text-align: start;
-  border: 1px solid var(--chart-border);
-  border-radius: 12px;
-  background: #f7faff;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
-.bi-chart-kpi > div {
+.bi-kpi-label {
+  color: #425770;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.bi-kpi-reading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   min-width: 0;
 }
 
 .bi-chart .bi-chart-kpi strong {
-  margin: 7px 0;
-  font-size: clamp(21px, 5vw, 44px);
+  margin: 0;
+  color: #162b42;
+  font-size: clamp(1.35rem, 4cqw, 2.25rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
-  line-height: 1.15;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.bi-kpi-unit {
+  color: #50637b;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.bi-chart .bi-chart-kpi .copy-control {
+  align-self: center;
+  margin: 0;
+}
+
+.bi-chart .bi-chart-kpi .copy-control .button {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 3px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: #476989;
+}
+
+.bi-chart .bi-chart-kpi .copy-control .button:hover {
+  background: #edf3fa;
 }
 
 .bi-chart [role="application"]:focus-visible {
@@ -380,10 +420,32 @@
 }
 
 .bi-kpi-grid {
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr));
   min-width: 0;
+  border-block: 1px solid #dde6ef;
+}
+
+.bi-kpi-grid > .bi-chart-kpi + .bi-chart-kpi {
+  border-inline-start: 1px solid #e2eaf3;
+}
+
+@container (max-width: 491px) {
+  .bi-kpi-grid > .bi-chart-kpi + .bi-chart-kpi {
+    border-inline-start: 0;
+    border-block-start: 1px solid #e2eaf3;
+  }
+
+  .bi-kpi-grid > .bi-chart-kpi {
+    padding-inline: 10px;
+  }
+}
+
+@container (min-width: 328px) and (max-width: 491px) {
+  .bi-kpi-grid > .bi-chart-kpi:nth-child(2) {
+    border-block-start: 0;
+  }
 }
 
 .bi-chart-axis-caption {
@@ -399,24 +461,6 @@
   color: #203858;
   font-weight: 680;
   border-top: 1px solid #dce6ef;
-}
-
-.bi-chart .bi-chart-kpi {
-  background: #fff;
-  border-radius: 8px;
-  border-top: 3px solid #2469ce;
-}
-
-.bi-chart .bi-chart-kpi:nth-child(3n + 2) {
-  border-top-color: #007e74;
-}
-
-.bi-chart .bi-chart-kpi:nth-child(3n + 3) {
-  border-top-color: #d67b18;
-}
-
-.bi-chart .bi-chart-kpi strong {
-  letter-spacing: -0.035em;
 }
 
 .bi-chart-unit-filter {

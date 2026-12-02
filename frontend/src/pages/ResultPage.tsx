@@ -821,6 +821,7 @@ function SnapshotVisualization({
   workbench?: boolean;
   question?: string;
 }) {
+  const { t } = useLocale();
   const display = (result: typeof props.result) =>
     workbench ? (
       <ChartWorkbench
@@ -832,22 +833,19 @@ function SnapshotVisualization({
     ) : (
       <Visualization key={queryId} {...props} result={result} />
     );
-  const needsPages =
-    props.result.rows.length < Math.min(props.result.returnedRowCount, 1000);
   const snapshot = useQuery({
     queryKey: ["chart-snapshot", queryId],
     queryFn: ({ signal }) => loadChartSnapshot(queryId, props.result, signal),
-    enabled: needsPages,
     staleTime: Infinity,
     retry: false,
   });
-  if (!needsPages) return display(props.result);
   return (
     <>
       {props.result.returnedRowCount > 1000 && (
         <Notice tone="warning">
-          Biểu đồ hiển thị tối đa 1.000 dòng snapshot. Xem bảng hoặc xuất CSV để
-          đọc các dòng còn lại; không chạy lại model hoặc SQL khi đổi tab.
+          {t(
+            "Biểu đồ hiển thị tối đa 1.000 dòng snapshot. Xem bảng hoặc xuất CSV để đọc các dòng còn lại.",
+          )}
         </Notice>
       )}
       <Resource resource={snapshot}>{display}</Resource>

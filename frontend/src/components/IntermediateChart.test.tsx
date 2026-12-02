@@ -318,6 +318,40 @@ describe("analysis chart runtime mapping and interaction", () => {
     expect(tip).not.toContain("<img");
   });
 
+  it("puts the combo period above right-aligned source values and preserves series colors", () => {
+    render(
+      <LocaleProvider>
+        <IntermediateChart
+          result={result([
+            { day: "2025-05-13", sales: "0.00", rate: "0.12345000" },
+          ])}
+          config={{ kind: "combo", x: "day", y: "sales", secondary: "rate" }}
+        />
+      </LocaleProvider>,
+    );
+    const option = renderer.echarts.mock.lastCall![0];
+    const tip = new DOMParser().parseFromString(
+      option.tooltip.formatter([{ data: { rowKey: 0 } }]),
+      "text/html",
+    );
+    expect(tip.querySelector(".chart-tooltip-heading")?.textContent).toBe(
+      "2025-05-13",
+    );
+    const rows = [...tip.querySelectorAll(".chart-tooltip-row")];
+    expect(
+      rows.map((row) => [
+        row.querySelector("dt span")?.textContent,
+        row.querySelector("dd")?.textContent,
+      ]),
+    ).toEqual([
+      ["Sales", expect.stringMatching(/^0[.,]00 VND$/)],
+      ["Growth", expect.stringMatching(/^0[.,]12345000 %$/)],
+    ]);
+    expect(
+      rows.map((row) => row.querySelector("i")?.getAttribute("style")),
+    ).toEqual(["background-color:#1764d8", "background-color:#007f75"]);
+  });
+
   it("encodes bubble size by area proportional to the source measure", () => {
     const source = result([
       { sales: "5", rate: "10", quantity: "4" },

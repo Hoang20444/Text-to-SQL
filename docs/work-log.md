@@ -186,3 +186,12 @@ Commit `feat(report): surface planned and executed SQL by section`.
 - Form báo số câu SQL dự kiến theo từng phần. Tab Chi tiết SQL có mục lục và số câu, snapshot báo cáo ghi số hoàn tất/tổng số và phân biệt trạng thái một phần. KPI có tooltip theo chuẩn biểu đồ và đọc công thức nếu semantic model khai báo.
 - PASS Chrome trên SQL Server Chinook đăng nhập OIDC thật, từ nhận diện câu tiếng Việt đến chạy 4 SQL, 37,62 USD và 7 hóa đơn, xem SQL, mở lại snapshot và bố cục tiếng Anh 390 px. Đối chiếu cùng số liệu trên PostgreSQL và MySQL qua API. Frontend build và 250 Vitest PASS.
 - Luồng tách báo cáo tháng dùng kế hoạch semantic của Java hiện có, mỗi câu có giao dịch đọc riêng. Mã backend giữ nguyên.
+
+## 2026-12-02 20:41 UTC+07 · FE và QA · module/analytics-report-and-charts
+
+Commit `feat(visualization): refine light tooltips and simplify KPIs`.
+
+- Thiết kế tooltip nền sáng theo mốc và giá trị. Tooltip chuỗi căn số và đơn vị sang phải, có dấu màu, giữ dữ liệu chính xác và cho cuộn trên màn hẹp. HTML xử lý nhãn và số từ warehouse dưới dạng văn bản. KPI dùng một dải trung tính với nút sao chép cạnh giá trị, áp dụng cả trên báo cáo tháng.
+- Kiểm gợi ý KPI theo semantic metadata, loại cột không vẽ được khỏi đề xuất và kiểm preview cùng ngân sách snapshot. Hủy cặp tải khi có trang lỗi và tái dùng bộ định dạng số. Phép đo riêng cho 30.000 lượt định dạng từ 893 ms xuống 17 ms trên máy thử. Chưa đo ảnh hưởng đến thời gian hết một truy vấn.
+- PASS build, Prettier, 258 Vitest và 73 Chrome với tooltip thật ở 22/22 kiểu. Kiểm 24 mục cuộn trong plot ở 390 px. Chrome kiểm lại báo cáo OIDC và bốn SQL trên Chinook SQL Server, VI/EN và 390 px. Chưa thẩm định nội dung bản dịch độc lập. Backend Sprint 8 giữ nguyên.
+- Dọn 57.924 KiB trong thư mục QA, gồm 284 ảnh trùng SHA-256 đã có bản trong repo và môi trường cài Black/isort không có tiến trình sử dụng. Giữ bằng chứng gốc và các dịch vụ đang chạy.

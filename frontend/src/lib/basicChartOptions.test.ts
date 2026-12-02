@@ -225,7 +225,7 @@ describe("Telemetry chart axes", () => {
     expect(html).toContain("1.123456789012345 kW");
     expect(html).toContain("112.5 V");
     expect(html).not.toContain("Measure 1:2");
-    expect(html).toContain("overflow-y:auto");
+    expect(html).toContain("chart-tooltip-rows");
   });
 
   it("keeps stacked areas in a single unit and preserves signed-series stacking", () => {

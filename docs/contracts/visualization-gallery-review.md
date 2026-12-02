@@ -38,3 +38,13 @@ Snapshot lấy tối đa hai trang đồng thời và ghép theo thứ tự. Ví
 ## Tooltip và vùng phóng
 
 Chrome rê chuột trên cả 22 kiểu có dữ liệu SQL. KPI hiển thị tên, giá trị và đơn vị khi rê hoặc focus. KPI của báo cáo bổ sung công thức nếu semantic model đã khai báo. Phím Escape đóng tooltip của KPI. Plotly giữ tooltip gốc cho Histogram và Waterfall. ECharts đọc giá trị trên dấu dữ liệu, hoặc đồng thời nhiều chuỗi tại kỳ đối với biểu đồ trục. Kết quả kiểm và ảnh hover lưu cùng [minh chứng](../evidence/visualization/README.md).
+
+## Tooltip nền sáng và KPI
+
+Tooltip ECharts dùng một cấu trúc chung gồm tiêu đề, dấu màu của chuỗi, tên chỉ số và giá trị căn phải. Kiểu tỷ trọng có thêm tỷ lệ tính từ snapshot đầy đủ. Dữ liệu nhiều chuỗi có hai cột trên vùng đủ rộng và cuộn theo chiều dọc ở vùng hẹp. Thẻ KPI nằm trên một dải phẳng với đường phân cách nhẹ, cho xem tooltip bằng rê chuột hoặc focus. Nút sao chép giữ giá trị SQL gốc. Plotly Histogram và Waterfall dùng tooltip gốc nền trắng với số liệu in đậm.
+
+Tên cột, mốc, giá trị và ghi chú được xử lý thành văn bản trước khi đưa vào HTML. Màu chỉ nhận giá trị hex của bảng màu. Tooltip dùng giá trị gốc thay vì giá trị đã làm tròn trên trục. Kỳ năm và tháng dùng độ chi tiết đã nhận biết trên biểu đồ. Timestamp có offset hiển thị UTC có nhãn, timestamp địa phương giữ giá trị nguồn. [Hướng dẫn an toàn của Apache ECharts](https://echarts.apache.org/handbook/en/best-practices/security/).
+
+Snapshot của trang kết quả qua cùng giới hạn 1.000 dòng và 5 MiB dù dữ liệu có sẵn trong preview hay phải tải nhiều trang. Mỗi cặp tải tối đa hai trang. Sai metadata hay vượt ngân sách sẽ hủy request còn lại. KPI tự gợi ý cho một dòng có từ hai đến sáu metric semantic và snapshot đầy đủ. Với biểu đồ trục, gợi ý xét khả năng vẽ của từng cột trước khi chọn và tránh tự ghép cột ngoài vai trò đã chọn. Các thay đổi nằm ở frontend.
+
+Frontend dùng lại đối tượng định dạng số theo locale và dùng lại HTML khi con trỏ vẫn ở cùng mốc và cùng tập chuỗi. Trên máy thử, 30.000 lượt định dạng 24 giá trị DECIMAL theo `vi-VN` mất 893 ms trước thay đổi và 17 ms với bộ định dạng dùng lại. Chuỗi đầu ra được đối chiếu. Đây là phép đo định dạng số trong Node, mỗi phiên bản một lượt, bao gồm khởi động hàm. Đo này không đại diện cho thời gian truy vấn kho hay tổng thời gian vẽ.

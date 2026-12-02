@@ -1,6 +1,7 @@
 import type { EChartsOption } from "echarts";
 import type { Column } from "../api/schema";
 import { parseChartTime } from "./chartPoints";
+import { chartTooltipHtml, lightChartTooltip } from "./chartTooltip";
 import { formatValue } from "./format";
 import type { IntermediatePlot } from "./intermediateCharts";
 
@@ -30,21 +31,29 @@ function rgb(color: string) {
   );
 }
 
-function cellInk(
+function cellColor(
   value: number,
-  { stops, min, max }: ReturnType<typeof heatmapScale>,
+  min: number,
+  max: number,
+  palette: readonly number[][],
 ) {
-  const location =
-    min === max ? 0 : ((value - min) / (max - min)) * (stops.length - 1);
-  const lower = Math.max(0, Math.min(stops.length - 1, Math.floor(location)));
-  const fraction = location - lower;
-  const first = rgb(stops[lower]);
-  const second = rgb(stops[Math.min(lower + 1, stops.length - 1)]);
-  const luminance = first.reduce((sum, channel, i) => {
-    const ratio = (channel + fraction * (second[i] - channel)) / 255;
+  const position =
+    min === max ? 0 : ((value - min) / (max - min)) * (palette.length - 1);
+  const lower = Math.max(0, Math.min(palette.length - 1, Math.floor(position)));
+  const fraction = position - lower;
+  const first = palette[lower];
+  const second = palette[Math.min(lower + 1, palette.length - 1)];
+  return first.map((channel, index) =>
+    Math.round(channel + fraction * (second[index] - channel)),
+  );
+}
+
+function cellInk(color: readonly number[]) {
+  const luminance = color.reduce((sum, channel, index) => {
+    const ratio = channel / 255;
     const linear =
       ratio <= 0.04045 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4;
-    return sum + linear * [0.2126, 0.7152, 0.0722][i];
+    return sum + linear * [0.2126, 0.7152, 0.0722][index];
   }, 0);
   return luminance >= 0.179 ? "#000" : "#fff";
 }
@@ -86,16 +95,6 @@ export function heatmapGridSize(
   return { left, count, cellWidth: (width - left - 14) / count };
 }
 
-function tooltipText(value: string) {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        character
-      ]!,
-  );
-}
-
 type Options = {
   plot: HeatmapPlot;
   region: string;
@@ -134,8 +133,12 @@ export function makeHeatmapOption({
   const columnLabels = allColumns.slice(offset, offset + count);
   const key = (x: number, y: number) =>
     heatmapCellKey(x, y, plot.labelsX.length);
+  const palette = scale.stops.map(rgb);
   const measured = new Map(
-    plot.cells.map((cell) => [key(cell.x, cell.y), cell]),
+    plot.cells.map((cell) => [
+      key(cell.x, cell.y),
+      { cell, color: cellColor(cell.value, scale.min, scale.max, palette) },
+    ]),
   );
   const returnedNulls = new Set(plot.nullCells.map(({ x, y }) => key(x, y)));
   const missing = rowLabels.flatMap((_, y) =>
@@ -159,6 +162,7 @@ export function makeHeatmapOption({
     notation: "compact",
     maximumSignificantDigits: 4,
   });
+  let previousTooltip: { coordinate: number; html: string } | undefined;
   return {
     grid: { top: 34, left, right: 14, bottom: 13 },
     xAxis: {
@@ -210,26 +214,45 @@ export function makeHeatmapOption({
       },
     ],
     tooltip: {
+      ...lightChartTooltip,
       trigger: "item",
-      renderMode: "html",
       formatter: (request) => {
         const hit = Array.isArray(request) ? request[0] : request;
-        const position = (hit.data as { heatmapPosition?: HeatmapPosition })
-          .heatmapPosition;
+        const position = (
+          hit?.data as { heatmapPosition?: HeatmapPosition } | undefined
+        )?.heatmapPosition;
         if (!position) return "";
         const { x, y } = position;
-        const cell = measured.get(key(x, y));
-        const value = cell
-          ? formatValue(cell.values[2], metric, region)
-          : returnedNulls.has(key(x, y))
+        const coordinate = key(x, y);
+        if (previousTooltip?.coordinate === coordinate)
+          return previousTooltip.html;
+        const measurement = measured.get(coordinate);
+        const value = measurement
+          ? [
+              formatValue(measurement.cell.values[2], metric, region),
+              metric.unit,
+            ]
+              .filter(Boolean)
+              .join(" ")
+          : returnedNulls.has(coordinate)
             ? nullText
             : missingText;
-        const lines = [
-          `${headings[2]}: ${value}`,
-          `${headings[1]}: ${rowLabels[y]}`,
-          `${headings[0]}: ${allColumns[x]}`,
-        ];
-        return `<div style="max-width:${Math.min(280, width - 28)}px;white-space:normal;overflow-wrap:anywhere">${lines.map((line, index) => (index === 0 ? `<strong>${tooltipText(line)}</strong>` : `<div>${tooltipText(line)}</div>`)).join("")}</div>`;
+        const html = chartTooltipHtml(`${rowLabels[y]} · ${allColumns[x]}`, [
+          {
+            label: metric.label || metric.name,
+            value,
+            color: measurement
+              ? "#" +
+                measurement.color
+                  .map((channel) => channel.toString(16).padStart(2, "0"))
+                  .join("")
+              : heatmapMissingColor,
+          },
+          { label: headings[1], value: rowLabels[y] },
+          { label: headings[0], value: allColumns[x] },
+        ]);
+        previousTooltip = { coordinate, html };
+        return html;
       },
     },
     series: [
@@ -252,7 +275,7 @@ export function makeHeatmapOption({
           .map((cell) => ({
             value: [cell.x - offset, cell.y, cell.value],
             heatmapPosition: { x: cell.x, y: cell.y },
-            label: { color: cellInk(cell.value, scale) },
+            label: { color: cellInk(measured.get(key(cell.x, cell.y))!.color) },
             itemStyle:
               cell.x === selected.x && cell.y === selected.y
                 ? { borderColor: "#172e58", borderWidth: 2.5 }

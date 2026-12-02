@@ -630,7 +630,12 @@ async function hoverMark(page, workbench, kind, expected) {
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(resolve)),
     );
-    const displayed = (await host.textContent()) || "";
+    const displayed = await host.evaluate(
+      (element) =>
+        element.querySelector(".chart-tooltip-card")?.innerText ??
+        element.textContent ??
+        "",
+    );
     if (displayed !== before && expected.test(displayed)) return true;
   }
   return false;
@@ -770,7 +775,12 @@ async function verifyChartTooltip(page, workbench, kind) {
       const model = instance.getModel().getComponent("tooltip");
       const tooltip = instance.getViewOfComponentModel(model)?._tooltipContent;
       if (!tooltip?.isShow()) return "";
-      return tooltip.el?.textContent || tooltip.el?.style?.text || "";
+      return (
+        tooltip.el?.querySelector?.(".chart-tooltip-card")?.innerText ||
+        tooltip.el?.textContent ||
+        tooltip.el?.style?.text ||
+        ""
+      );
     });
     if (text.trim()) return text.trim();
   }
@@ -886,7 +896,7 @@ async function checkHeatmapDesktop(page, workbench, suite, entry) {
   const { hit } = await readHeatmap(workbench, 1);
   assert.ok(hit);
   await page.mouse.move(hit.x, hit.y);
-  const tip = surface.locator("strong").last();
+  const tip = surface.locator(".chart-tooltip-row dd").first();
   await tip.waitFor();
   await page.mouse.click(hit.x, hit.y);
   const value = workbench.locator(".heatmap-inspector output strong");
@@ -1154,7 +1164,71 @@ async function main() {
             });
             await page.mouse.move(5, 5);
           }
+          if (suite === "multiseries" && name === "annual-top-seven") {
+            await verifyChartTooltip(page, workbench, kind);
+            const chart = workbench.locator(".runtime-chart-surface").first();
+            const panel = chart.locator(".chart-tooltip-card");
+            assert.equal(await panel.locator(".chart-tooltip-row").count(), 7);
+            assert.equal(
+              await panel
+                .locator("dd")
+                .first()
+                .evaluate((cell) => getComputedStyle(cell).textAlign),
+              "end",
+            );
+            const clip = await panel.boundingBox();
+            await page.screenshot({
+              path: path.join(directory, "light-seven-series.png"),
+              clip,
+            });
+            await page.mouse.move(3, 3);
+          }
           await validateMobile(page, workbench);
+          if (suite === "sql" && kind === "number") {
+            const items = workbench.locator(".bi-chart-kpi");
+            assert.equal(await items.count(), entry.chart.series.length);
+            const width = await items.first().evaluate((item) => {
+              const style = getComputedStyle(item);
+              return {
+                top: style.borderTopWidth,
+                background: style.backgroundColor,
+                outline: style.borderRadius,
+              };
+            });
+            assert.equal(width.top, "0px");
+            assert.equal(width.background, "rgba(0, 0, 0, 0)");
+            assert.equal(width.outline, "0px");
+            await workbench.locator(".bi-kpi-grid").screenshot({
+              path: path.join(output, "kpi-mobile.png"),
+            });
+          }
+          if (suite === "multiseries" && name === "annual-24") {
+            await hoverMark(page, workbench, "multiseries", /USD/);
+            const chart = workbench.locator(".runtime-chart-surface").first();
+            const panel = chart.locator(".chart-tooltip-card");
+            await panel.waitFor();
+            const layout = await panel.evaluate((card) => {
+              const shell = card
+                .closest(".runtime-chart-surface")
+                .getBoundingClientRect();
+              const box = card.getBoundingClientRect();
+              const rows = card.querySelector(".chart-tooltip-rows");
+              return {
+                inBounds:
+                  box.left >= shell.left - 1 && box.right <= shell.right + 1,
+                scrolls: rows.scrollHeight > rows.clientHeight,
+                items: rows.childElementCount,
+              };
+            });
+            assert.ok(layout.inBounds && layout.scrolls && layout.items > 8);
+            const clip = await panel.boundingBox();
+            await page.screenshot({
+              path: path.join(directory, "light-dense-mobile.png"),
+              clip,
+            });
+            audit.lightTooltipMobile = layout;
+            await page.mouse.move(3, 3);
+          }
           if (suite === "sql" && kind === "heatmap") {
             Object.assign(audit, await checkHeatmapMobile(workbench));
             await workbench.locator(".heatmap-chart").screenshot({

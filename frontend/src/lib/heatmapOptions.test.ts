@@ -91,6 +91,38 @@ describe("heatmap matrix and encoding", () => {
       {},
       { min: -20.25, max: 20.25, seriesIndex: 1 },
     ]);
+    const tooltip = Array.isArray(option.tooltip)
+      ? option.tooltip[0]
+      : option.tooltip;
+    const format = tooltip?.formatter;
+    if (typeof format !== "function")
+      throw new Error("Missing heatmap tooltip");
+    const hover = (x: number, y: number) => {
+      const params = {
+        componentType: "series",
+        componentSubType: "heatmap",
+        componentIndex: 0,
+        name: "",
+        dataIndex: 0,
+        data: { value: [x, y], heatmapPosition: { x, y } },
+        value: [x, y],
+        $vars: [],
+      };
+      const html = format(params, "", () => {});
+      if (typeof html !== "string")
+        throw new Error("Expected formatted tooltip HTML");
+      return new DOMParser().parseFromString(html, "text/html");
+    };
+    const zero = hover(0, 0);
+    expect(zero.querySelector(".chart-tooltip-heading")?.textContent).toBe(
+      "West · 2",
+    );
+    expect(zero.querySelector("dd")?.textContent).toBe("0 USD");
+    expect(hover(1, 0).querySelector("dd")?.textContent).toBe("No source row");
+    expect(hover(1, 1).querySelector("dd")?.textContent).toBe(
+      "Source row has NULL",
+    );
+    expect(hover(0, 1).querySelector("dd")?.textContent).toBe("-10.30 USD");
     const series = Array.isArray(option.series) ? option.series : [];
     expect(series).toMatchObject([
       {

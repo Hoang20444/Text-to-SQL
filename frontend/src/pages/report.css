@@ -354,9 +354,11 @@
 }
 
 .report-kpis {
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
+  border-block: 1px solid var(--report-line);
+  background: #fff;
 }
 
 .report-kpi {
@@ -364,11 +366,19 @@
   display: grid;
   gap: 3px;
   align-content: start;
-  padding: 12px 16px;
-  background: #fff;
-  border: 1px solid var(--report-line);
-  border-radius: 12px;
+  padding: 14px 16px;
   overflow-wrap: anywhere;
+}
+
+.report-kpi + .report-kpi {
+  border-inline-start: 1px solid var(--report-line);
+}
+
+@container (max-width: 307px) {
+  .report-kpi + .report-kpi {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--report-line);
+  }
 }
 
 .report-kpi span,

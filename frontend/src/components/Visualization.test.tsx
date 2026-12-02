@@ -167,3 +167,31 @@ it("prefers a valid semantic dimension when time does not uniquely identify obse
     series: [{ column: "total_revenue" }],
   });
 });
+
+it("recommends a KPI only for complete, single-row semantic measures", () => {
+  const [dimension, metric] = f.query.result!.columns;
+  const count = {
+    name: "orders",
+    label: "Orders",
+    semanticRole: "METRIC",
+    dataType: "INTEGER",
+    unit: "orders",
+  } as const;
+  const result: QueryResult = {
+    ...f.query.result!,
+    columns: [dimension, metric, count],
+    rows: [{ [dimension.name]: "West", [metric.name]: "18.20", orders: 2 }],
+    returnedRowCount: 1,
+  };
+  expect(suggestChart(result)).toMatchObject({
+    type: "number",
+    series: [{ column: metric.name }, { column: "orders" }],
+  });
+  expect(suggestChart({ ...result, truncated: true }).type).not.toBe("number");
+  expect(
+    suggestChart({
+      ...result,
+      columns: [{ ...count, semanticRole: "DIMENSION" }],
+    }).type,
+  ).toBe("table");
+});

@@ -4,6 +4,7 @@ import type { PlotlyData, PlotlyLayout } from "../components/RuntimeChart";
 import { formatValue } from "./format";
 import { chartTimeLabel, parseChartTime } from "./chartPoints";
 import type { IntermediatePlot } from "./intermediateCharts";
+import { chartTooltipHtml, lightChartTooltip } from "./chartTooltip";
 
 export const messages = {
   en: {
@@ -114,7 +115,15 @@ export const messages = {
 } as const;
 
 export type Messages = (typeof messages)[keyof typeof messages];
-export type Entry = { key: number; values: [string, string][] };
+export type Entry = {
+  key: number;
+  values: [string, string][];
+  tooltip?: {
+    heading: string;
+    headingIndex?: number;
+    columns: readonly Column[];
+  };
+};
 
 export const blue = "#1764d8";
 export const teal = "#007f75";
@@ -192,14 +201,13 @@ export function makeEntries(
         })
       : undefined;
   const observations = plot.kind === "treemap" ? plot.leaves : plot.points;
-  return observations.map(({ index, values }) => ({
-    key: index,
-    values: values.map((value, i) => {
-      const column = plot.columns[i];
+  return observations.map((point) => {
+    const values: Entry["values"] = point.values.map((value, index) => {
+      const column = plot.columns[index];
       if (value === null) return [title(column), words.missing];
-      if (i === 0 && timestampAxis && typeof value === "string") {
-        // The time axis uses UTC for explicit offsets. Local warehouse timestamps
-        // retain their original wall time, without a browser timezone conversion.
+      if (index === 0 && timestampAxis && typeof value === "string") {
+        // The time axis uses UTC for explicit offsets. Keep source wall time
+        // for unzoned SQL timestamps.
         const instant = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value)
           ? parseChartTime(value)
           : null;
@@ -209,8 +217,23 @@ export function makeEntries(
         ];
       }
       return [title(column), formatValue(value, column, region)];
-    }),
-  }));
+    });
+    const categoryHeading = plot.kind === "combo" || plot.kind === "treemap";
+    const heading = categoryHeading
+      ? values[0][1]
+      : "pointLabel" in point
+        ? (point.pointLabel ?? words[plot.kind])
+        : words[plot.kind];
+    return {
+      key: point.index,
+      values,
+      tooltip: {
+        heading,
+        headingIndex: categoryHeading ? 0 : undefined,
+        columns: plot.columns,
+      },
+    };
+  });
 }
 
 function escapeTooltip(value: string) {
@@ -228,26 +251,51 @@ type Datum = { rowKey?: number; rowEntry?: Entry };
 export function sourceTooltip(
   entries: Entry[],
   trigger: "item" | "axis" = "item",
+  colors?: readonly (string | undefined)[],
 ): NonNullable<EChartsOption["tooltip"]> {
   const lookup = new Map(entries.map((entry) => [entry.key, entry]));
+  let previous: { entry: Entry; marker?: string; html: string } | undefined;
   return {
+    ...lightChartTooltip,
     trigger,
-    renderMode: "html",
-    confine: true,
     formatter: (param) => {
-      const single = Array.isArray(param) ? param[0] : param;
+      const hits = Array.isArray(param) ? param : [param];
+      const single = hits.find((hit) => {
+        const datum = hit.data as Datum | undefined;
+        return datum?.rowEntry || datum?.rowKey !== undefined;
+      });
       const datum = single?.data as Datum | undefined;
       const entry =
         datum?.rowEntry ??
         (datum?.rowKey !== undefined ? lookup.get(datum.rowKey) : undefined);
-      return (
-        entry?.values
-          .map(
-            ([name, value]) =>
-              `<div>${escapeTooltip(name)} <strong>${escapeTooltip(value)}</strong></div>`,
-          )
-          .join("") ?? ""
+      if (!entry) return "";
+      const marker =
+        typeof single?.color === "string" ? single.color : undefined;
+      if (previous?.entry === entry && previous.marker === marker)
+        return previous.html;
+      const rows = entry.values.flatMap(([label, value], index) => {
+        if (index === entry.tooltip?.headingIndex) return [];
+        const column = entry.tooltip?.columns[index];
+        const unit = column?.unit?.trim();
+        return [
+          {
+            label: column?.label || column?.name || label,
+            value:
+              unit &&
+              value !== messages.en.missing &&
+              value !== messages.vi.missing
+                ? `${value} ${unit}`
+                : value,
+            color: colors?.[index] ?? (index === 1 ? marker : undefined),
+          },
+        ];
+      });
+      const html = chartTooltipHtml(
+        entry.tooltip?.heading || single?.name || "",
+        rows,
       );
+      previous = { entry, marker, html };
+      return html;
     },
   };
 }
@@ -321,7 +369,7 @@ export function makeIntermediateOption(
     return {
       ...base,
       useUTC: true,
-      tooltip: sourceTooltip(entries, "axis"),
+      tooltip: sourceTooltip(entries, "axis", [undefined, blue, teal, violet]),
       grid: {
         ...grid,
         bottom: plot.points.length > 20 ? 83 : grid.bottom,
@@ -447,6 +495,7 @@ export function makeIntermediateOption(
       rowKey: leaf.index,
       rowEntry: {
         key: leaf.index,
+        tooltip: rows.get(leaf.index)?.tooltip,
         values: [
           ...(rows.get(leaf.index)?.values ?? []),
           [words.treemapOfTotal, share.format(leaf.weight / total)],
@@ -513,6 +562,11 @@ export function makeIntermediateOption(
                 name: group!,
                 rowEntry: {
                   key: -1,
+                  tooltip: {
+                    heading: group!,
+                    headingIndex: 0,
+                    columns: [columns[2], columns[1]],
+                  },
                   values: [
                     [title(columns[2]), group!],
                     [
@@ -575,13 +629,19 @@ export function makeHistogram(
         marker: { color: blue, line: { color: "#fff", width: 1 } },
         hovertemplate: plot.bins.map(
           (bin, i) =>
-            `${escapeTooltip(rangeText(bin, i === count - 1, region))}<br>${escapeTooltip(words.count)}: %{y}<br>${escapeTooltip(words.histogramShare)}: ${percent.format(bin.count / plot.sampleSize)}<extra></extra>`,
+            `<b>${escapeTooltip([rangeText(bin, i === count - 1, region), plot.columns[0].unit].filter(Boolean).join(" "))}</b><br>${escapeTooltip(words.count)}: <b>${formatNumber(bin.count, region)}</b><br>${escapeTooltip(words.histogramShare)}: <b>${percent.format(bin.count / plot.sampleSize)}</b><extra></extra>`,
         ),
       },
     ],
     layout: {
       bargap: 0,
       hovermode: "closest",
+      hoverlabel: {
+        bgcolor: "#fff",
+        bordercolor: "#cbd9e8",
+        font: { color: "#18324a", size: 12 },
+        align: "left",
+      },
       xaxis: {
         title: { text: escapeTooltip(title(plot.columns[0])) },
         tickmode: "array",

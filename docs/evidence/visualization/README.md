@@ -75,6 +75,8 @@ Seattle dùng bốn năm quan trắc của `vega-datasets`. Script kiểm SHA-25
 
 Browser rê chuột trên cả 22 ca SQL, đọc tooltip thực do trình duyệt hiển thị và ghi giá trị vào `qa-run.json`. [KPI](tooltips/number.png) · [Histogram](tooltips/histogram.png) · [Waterfall](tooltips/waterfall.png) · [Nến OHLC và khối lượng](tooltips/candlestick.png).
 
+[Tooltip bảy chuỗi](multiseries/light-seven-series.png) · [Tooltip nhiều chuỗi trên màn 390 px](multiseries/light-dense-mobile.png) · [Dải KPI](06-number.png) · [KPI trên màn 390 px](kpi-mobile.png).
+
 ## Ollama với câu hỏi phức tạp
 
 [Ma trận sáu ca và cách chạy lại](ollama-complex.md) đối chiếu alias, snapshot đầy đủ và dữ liệu biểu đồ. [Pareto nhiều bảng](ollama-complex/pareto.png) · [Cột chồng nhiều chiều](ollama-complex/stacked-bar.png) · [Bong bóng đã phóng vùng tập trung](ollama-complex/bubble-focus.png).

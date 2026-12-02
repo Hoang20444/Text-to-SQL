@@ -73,3 +73,107 @@
   height: 9px;
   border-radius: 2px;
 }
+
+.runtime-chart-surface {
+  container-type: inline-size;
+}
+
+.chart-tooltip-card {
+  width: max-content;
+  min-width: min(12rem, 100%);
+  max-width: min(23rem, calc(100vw - 2rem));
+  color: #1a2d43;
+  white-space: normal;
+  border: 1px solid #cad7e5;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow:
+    0 8px 22px #16365524,
+    0 2px 5px #16365512;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+
+.chart-tooltip-heading,
+.chart-tooltip-note {
+  padding: 8px 12px;
+  color: #324966;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.chart-tooltip-heading {
+  border-bottom: 1px solid #e2eaf3;
+  background: #f4f7fb;
+  max-height: 5em;
+  overflow: auto;
+}
+
+.chart-tooltip-note {
+  margin: 0;
+  color: #704b1d;
+  background: #fff8ea;
+  font-weight: 500;
+}
+
+.chart-tooltip-rows {
+  display: grid;
+  gap: 0 16px;
+  margin: 0;
+  padding: 5px 12px 7px;
+  max-height: min(250px, 46vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.chart-tooltip-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(30%, max-content);
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 4px 0;
+  line-height: 1.45;
+}
+
+.chart-tooltip-row dt {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  color: #4a6079;
+  overflow-wrap: anywhere;
+}
+
+.chart-tooltip-row i {
+  flex: 0 0 9px;
+  height: 3px;
+  border-radius: 2px;
+  transform: translateY(-2px);
+}
+
+.chart-tooltip-row dd {
+  margin: 0;
+  color: #102a45;
+  font-weight: 690;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+@supports (width: 1cqw) {
+  .chart-tooltip-card {
+    max-width: min(23rem, calc(100cqw - 18px));
+  }
+
+  @container (min-width: 680px) {
+    .chart-tooltip-card--wide {
+      max-width: min(36rem, calc(100cqw - 18px));
+    }
+
+    .chart-tooltip-card--wide .chart-tooltip-rows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}

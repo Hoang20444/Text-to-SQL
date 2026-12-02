@@ -9,7 +9,7 @@
       "series": [
         "bar"
       ],
-      "pointerTooltip": "USA\nDoanh số: 523,06 USD",
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD",
       "mobile": true
     },
     {
@@ -21,7 +21,7 @@
       "series": [
         "line"
       ],
-      "pointerTooltip": "thg 1 24\nDoanh số: 37,62 USD",
+      "pointerTooltip": "thg 1 24\nDoanh số\n37,62 USD",
       "mobile": true
     },
     {
@@ -33,7 +33,7 @@
       "series": [
         "pie"
       ],
-      "pointerTooltip": "USA\nDoanh số: 523,06 USD\n43,2%",
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nTỷ trọng trong kết quả\n43,2%",
       "mobile": true
     },
     {
@@ -45,7 +45,7 @@
       "series": [
         "pie"
       ],
-      "pointerTooltip": "USA\nDoanh số: 523,06 USD\n43,2%",
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nTỷ trọng trong kết quả\n43,2%",
       "mobile": true
     },
     {
@@ -59,7 +59,7 @@
         "line",
         "line"
       ],
-      "pointerTooltip": "Tháng 1\nMỹ: 0 USD\nCanada: 14,85 USD\nPháp: 13,86 USD",
+      "pointerTooltip": "Tháng 1\nMỹ\n0 USD\nCanada\n14,85 USD\nPháp\n13,86 USD",
       "mobile": true
     },
     {
@@ -69,10 +69,10 @@
       "rows": 1,
       "chart": "kpi",
       "values": [
-        "Doanh số2.328,60USDSao chép giá trị gốcDoanh số2.328,60 USD",
-        "Hóa đơn412hóa đơnSao chép giá trị gốcHóa đơn412 hóa đơn",
-        "Khách mua59kháchSao chép giá trị gốcKhách mua59 khách",
-        "Giá trị trung bình5,65USDSao chép giá trị gốcGiá trị trung bình5,65 USD"
+        "Doanh số2.328,60USDDoanh số2.328,60 USD",
+        "Hóa đơn412hóa đơnHóa đơn412 hóa đơn",
+        "Khách mua59kháchKhách mua59 khách",
+        "Giá trị trung bình5,65USDGiá trị trung bình5,65 USD"
       ],
       "pointerTooltip": "Doanh số\n2.328,60 USD",
       "mobile": true
@@ -88,7 +88,7 @@
         "bar",
         "bar"
       ],
-      "pointerTooltip": "2021\nCanada: 57,42 USD\nFrance: 35,64 USD\nUSA: 103,95 USD",
+      "pointerTooltip": "2021\nCanada\n57,42 USD\nFrance\n35,64 USD\nUSA\n103,95 USD",
       "mobile": true
     },
     {
@@ -102,7 +102,7 @@
         "bar",
         "bar"
       ],
-      "pointerTooltip": "2021\nCanada: 57,42 USD\nFrance: 35,64 USD\nUSA: 103,95 USD",
+      "pointerTooltip": "2021\nCanada\n57,42 USD\nFrance\n35,64 USD\nUSA\n103,95 USD",
       "mobile": true
     },
     {
@@ -116,7 +116,7 @@
         "scatter",
         "scatter"
       ],
-      "pointerTooltip": "Thời lượng (giây) 384,52Dung lượng (MB) 12,51Loại media MPEG audio fileHạng mục Love Rescue Me",
+      "pointerTooltip": "Love Rescue Me\nThời lượng\n384,52 giây\nDung lượng\n12,51 MB\nLoại media\nMPEG audio file\nHạng mục\nLove Rescue Me",
       "mobile": true
     },
     {
@@ -135,7 +135,7 @@
         2,
         2
       ],
-      "pointerTooltip": "[0,99 — 4,09875)Số quan sát: 233Tỷ lệ quan sát: 56,6%",
+      "pointerTooltip": "[0,99 — 4,09875) USDSố quan sát: 233Tỷ lệ quan sát: 56,6%",
       "mobile": true
     },
     {
@@ -148,7 +148,7 @@
         "heatmap",
         "heatmap"
       ],
-      "pointerTooltip": "Doanh số (USD): 43,57Thứ trong tuần: T2Tháng: 01",
+      "pointerTooltip": "T2 · 01\nDoanh số\n43,57 USD\nThứ trong tuần\nT2\nTháng\n01",
       "heatmapCellSelection": true,
       "heatmapVisibleColumnsAt390": 3,
       "heatmapColorScaleStable": true,
@@ -163,7 +163,7 @@
       "series": [
         "scatter"
       ],
-      "pointerTooltip": "Thời lượng (giây) 283,91Dung lượng (MB) 9,01Số bài (bài) 1.297Hạng mục Rock",
+      "pointerTooltip": "Rock\nThời lượng\n283,91 giây\nDung lượng\n9,01 MB\nSố bài\n1.297 bài\nHạng mục\nRock",
       "mobile": true
     },
     {
@@ -176,7 +176,7 @@
         "bar",
         "line"
       ],
-      "pointerTooltip": "Kỳ 2024-01-01Doanh số (USD) 37,62Hóa đơn (hóa đơn) 7",
+      "pointerTooltip": "2024-01-01\nDoanh số\n37,62 USD\nHóa đơn\n7 hóa đơn",
       "mobile": true
     },
     {
@@ -188,7 +188,7 @@
       "series": [
         "treemap"
       ],
-      "pointerTooltip": "Loại media MPEG audio fileSố bài (bài) 1.211Hạng mục RockTỷ trọng trong kết quả 56,5%Tỷ trọng trong nhóm 93,4%",
+      "pointerTooltip": "MPEG audio file\nSố bài\n1.211 bài\nHạng mục\nRock\nTỷ trọng trong kết quả\n56,5%\nTỷ trọng trong nhóm\n93,4%",
       "mobile": true
     },
     {
@@ -224,7 +224,7 @@
         450.5799999999999,
         450.5799999999999
       ],
-      "pointerTooltip": "2024Kiểu bước  Mốc tuyệt đốiGiá trị đầu vào  477,53 USDLũy kế  477,53 USD",
+      "pointerTooltip": "● 2024Kiểu bước  Mốc tuyệt đốiGiá trị đầu vào  477,53 USDLũy kế  477,53 USD",
       "mobile": true
     },
     {
@@ -237,7 +237,7 @@
         "bar",
         "line"
       ],
-      "pointerTooltip": "USA\nDoanh số  523,06 USD\nLũy kế  43,2%",
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nLũy kế\n43,2%",
       "mobile": true
     },
     {
@@ -250,7 +250,7 @@
         "boxplot",
         "scatter"
       ],
-      "pointerTooltip": "Canada\nRâu dưới  0,99 USD\nQ1  1,98 USD\nTrung vị  3,96 USD\nQ3  8,91 USD\nRâu trên  13,86 USD\nĐiểm ngoài râu  —\nSố quan sát  56",
+      "pointerTooltip": "Canada\nRâu dưới\n0,99 USD\nQ1\n1,98 USD\nTrung vị\n3,96 USD\nQ3\n8,91 USD\nRâu trên\n13,86 USD\nĐiểm ngoài râu\n—\nSố quan sát\n56",
       "mobile": true
     },
     {
@@ -262,7 +262,7 @@
       "series": [
         "funnel"
       ],
-      "pointerTooltip": "Đã mua hàng\nKhách mua  59 khách\nSo với bước đầu  100%\nSo với bước trước  —\nGiảm từ bước trước  —\nDòng nguồn  1",
+      "pointerTooltip": "Đã mua hàng\nKhách mua\n59 khách\nSo với bước đầu\n100%\nSo với bước trước\n—\nGiảm từ bước trước\n—\nDòng nguồn\n1",
       "mobile": true
     },
     {
@@ -278,7 +278,7 @@
         "line",
         "line"
       ],
-      "pointerTooltip": "1 thg 1, 2021 · Brazil\nDoanh số  37,62 USD\nHạng  3",
+      "pointerTooltip": "1 thg 1, 2021 · Brazil\nDoanh số\n37,62 USD\nHạng\n3",
       "mobile": true
     },
     {
@@ -291,7 +291,7 @@
         "candlestick",
         "bar"
       ],
-      "pointerTooltip": "18 thg 1, 2017\nMở  120 USD\nCao  120,5 USD\nThấp  119,709999 USD\nĐóng  119,989998 USD\nKhối lượng  23.713.000 cổ phiếu",
+      "pointerTooltip": "18 thg 1, 2017\nMở\n120 USD\nCao\n120,5 USD\nThấp\n119,709999 USD\nĐóng\n119,989998 USD\nKhối lượng\n23.713.000 cổ phiếu",
       "mobile": true
     },
     {
@@ -304,7 +304,7 @@
         "line",
         "scatter"
       ],
-      "pointerTooltip": "1 thg 2, 2025\nDoanh số  13,86 USD\nĐiểm z hiệu chỉnh  3,1027\nTrạng thái  —\nTrung vị trong kỳ  2,475 USD\nVùng trong ngưỡng phát hiện  -10,367847–15,317847 USD",
+      "pointerTooltip": "1 thg 2, 2025\nDoanh số\n13,86 USD\nĐiểm z hiệu chỉnh\n3,1027\nTrạng thái\n—\nTrung vị trong kỳ\n2,475 USD\nVùng trong ngưỡng phát hiện\n-10,367847–15,317847 USD",
       "mobile": true
     },
     {
@@ -317,7 +317,7 @@
         "heatmap",
         "heatmap"
       ],
-      "pointerTooltip": "1 thg 1, 2024\nDoanh số  13,86 USD",
+      "pointerTooltip": "1 thg 1, 2024\nDoanh số\n13,86 USD",
       "mobileYearScroll": true,
       "mobile": true
     },
@@ -385,10 +385,10 @@
       "rows": 1,
       "chart": "kpi",
       "values": [
-        "Doanh số1.250,50USDSao chép giá trị gốcDoanh số1.250,50 USD",
-        "Hóa đơn32hóa đơnSao chép giá trị gốcHóa đơn32 hóa đơn",
-        "Khách mua17kháchSao chép giá trị gốcKhách mua17 khách",
-        "Giá trị trung bình39,08USDSao chép giá trị gốcGiá trị trung bình39,08 USD"
+        "Doanh số1.250,50USDDoanh số1.250,50 USD",
+        "Hóa đơn32hóa đơnHóa đơn32 hóa đơn",
+        "Khách mua17kháchKhách mua17 khách",
+        "Giá trị trung bình39,08USDGiá trị trung bình39,08 USD"
       ],
       "mobile": true
     },
@@ -623,6 +623,11 @@
       ],
       "zoom": 0,
       "hoverPreservesAllSeries": true,
+      "lightTooltipMobile": {
+        "inBounds": true,
+        "scrolls": true,
+        "items": 24
+      },
       "mobile": true
     },
     {

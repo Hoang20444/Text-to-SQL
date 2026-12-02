@@ -178,7 +178,9 @@ export const numericTypes = ["INTEGER", "BIGINT", "DECIMAL", "FLOAT"];
 export function scalarColumn(result: QueryResult) {
   return result.returnedRowCount === 1 &&
     result.rows.length === 1 &&
+    !result.truncated &&
     result.columns.length === 1 &&
+    !["DIMENSION", "TIME"].includes(result.columns[0].semanticRole) &&
     numericTypes.includes(result.columns[0].dataType)
     ? result.columns[0]
     : undefined;
@@ -197,6 +199,28 @@ export function suggestChart(result: QueryResult): ChartSpec {
       column.semanticRole !== "DIMENSION" &&
       column.semanticRole !== "TIME",
   );
+  const declaredMeasures = measures.filter(
+    (column) => column.semanticRole === "METRIC",
+  );
+  if (
+    result.rows.length === 1 &&
+    result.returnedRowCount === 1 &&
+    !result.truncated &&
+    declaredMeasures.length >= 2 &&
+    declaredMeasures.length <= 6
+  )
+    return {
+      type: "number",
+      title: "Chỉ số tổng hợp",
+      series: declaredMeasures.map(({ name, label }) => ({
+        column: name,
+        label: label || name,
+      })),
+    };
+  const validMeasures = measures.filter((column) => {
+    const profile = profileChartColumn(result.rows, column.name, "measure");
+    return !profile.invalid && profile.missing < result.rows.length;
+  });
   const axes = result.columns.filter(
     (column) =>
       column.semanticRole === "TIME" ||
@@ -211,16 +235,19 @@ export function suggestChart(result: QueryResult): ChartSpec {
   const priority = (column: (typeof axes)[number]) =>
     isTime(column) ? 0 : column.semanticRole === "DIMENSION" ? 1 : 2;
   axes.sort((left, right) => priority(left) - priority(right));
-  if (result.rows.length && measures.length) {
+  if (validMeasures.length) {
     const metric =
-      measures.find((column) => column.semanticRole === "METRIC") ??
-      measures[0];
+      validMeasures.find((column) => column.semanticRole === "METRIC") ??
+      validMeasures[0];
     const unit = metric.unit?.trim();
     const compatible = unit
       ? [
           metric,
-          ...measures.filter(
-            (column) => column !== metric && column.unit?.trim() === unit,
+          ...validMeasures.filter(
+            (column) =>
+              column !== metric &&
+              column.semanticRole === metric.semanticRole &&
+              column.unit?.trim() === unit,
           ),
         ].slice(0, 4)
       : [metric];
@@ -341,6 +368,7 @@ export function SnapshotTable({ result }: { result: QueryResult }) {
 }
 
 const chartCopy = {
+  "Chỉ số tổng hợp": "Summary measures",
   "Hình tròn": "Pie",
   "Vành khuyên": "Donut",
   "Cột đứng": "Columns",
@@ -1038,37 +1066,36 @@ export function Visualization({
                 (item) => item.name === series.column,
               );
               const value = result.rows[0]?.[series.column];
+              const display =
+                value == null
+                  ? copy("Chưa có số liệu")
+                  : formatValue(value, column, numberLocale);
               return (
                 <KpiTooltip
                   key={series.column}
                   className="number-chart bi-chart-kpi"
                   label={series.label}
-                  value={
-                    value == null
-                      ? copy("Chưa có số liệu")
-                      : formatValue(value, column, numberLocale)
-                  }
-                  unit={column?.unit}
+                  value={display}
+                  unit={value == null ? undefined : column?.unit}
                 >
-                  <div>
-                    <small>{series.label}</small>
+                  <small className="bi-kpi-label">{series.label}</small>
+                  <div className="bi-kpi-reading">
                     <strong
                       className={
                         value == null ? "bi-chart-kpi-empty" : undefined
                       }
                     >
-                      {value == null
-                        ? copy("Chưa có số liệu")
-                        : formatValue(value, column, numberLocale)}
+                      {display}
                     </strong>
-                    {column?.unit && (
-                      <span className="bi-chart-unit">{column.unit}</span>
+                    {value != null && column?.unit && (
+                      <span className="bi-kpi-unit">{column.unit}</span>
                     )}
+                    <CopyButton
+                      text={String(value ?? "NULL")}
+                      label={copy("Sao chép giá trị gốc")}
+                      iconOnly
+                    />
                   </div>
-                  <CopyButton
-                    text={String(value ?? "NULL")}
-                    label={copy("Sao chép giá trị gốc")}
-                  />
                 </KpiTooltip>
               );
             })}

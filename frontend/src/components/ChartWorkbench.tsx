@@ -601,19 +601,26 @@ export function ChartWorkbench({
             </Notice>
           ) : (
             !needsCohort && (
-              <section className="chart-workbench-plot" aria-label={chartName}>
-                <div className="chart-plot-context">
-                  <span>
-                    {new Intl.NumberFormat(navigator.language).format(
-                      result.rows.length,
-                    )}{" "}
-                    {label("rows")}
-                  </span>
-                  {(result.truncated ||
-                    result.rows.length < result.returnedRowCount) && (
-                    <span className="chart-plot-limit">{label("limited")}</span>
-                  )}
-                </div>
+              <section
+                className={`chart-workbench-plot${kind === "number" ? " chart-workbench-plot--kpi" : ""}`}
+                aria-label={chartName}
+              >
+                {kind !== "number" && (
+                  <div className="chart-plot-context">
+                    <span>
+                      {new Intl.NumberFormat(navigator.language).format(
+                        result.rows.length,
+                      )}{" "}
+                      {label("rows")}
+                    </span>
+                    {(result.truncated ||
+                      result.rows.length < result.returnedRowCount) && (
+                      <span className="chart-plot-limit">
+                        {label("limited")}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <MappedChart
                   result={result}
                   kind={kind}

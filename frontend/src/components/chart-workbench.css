@@ -98,7 +98,17 @@
   border: 1px solid var(--visual-border);
   border-radius: 12px;
   background: #fff;
-  box-shadow: 0 2px 12px #243b5310;
+}
+
+.chart-workbench-plot.chart-workbench-plot--kpi {
+  border: 0;
+  padding: 0;
+}
+
+.chart-workbench-plot .advanced-chart-surface,
+.chart-workbench-plot .heatmap-surface {
+  border-color: transparent;
+  background: #fff;
 }
 
 .chart-plot-context {

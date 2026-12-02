@@ -370,10 +370,13 @@ export function Tabs({
 export function CopyButton({
   text,
   label = "Sao chép",
+  iconOnly = false,
 }: {
   text: string;
   label?: string;
+  iconOnly?: boolean;
 }) {
+  const { t } = useLocale();
   const [status, setStatus] = useState("");
   return (
     <span className="copy-control">
@@ -383,13 +386,13 @@ export function CopyButton({
         onClick={() =>
           void copyText(text)
             .then(() => setStatus("Đã sao chép"))
-            .catch((e) => setStatus(e.message))
+            .catch(() => setStatus("Không sao chép được."))
         }
       >
         {status === "Đã sao chép" ? <Check size={16} /> : <Copy size={16} />}
-        <span>{label}</span>
+        {!iconOnly && <span>{label}</span>}
       </Button>
-      {status && <small role="status">{status}</small>}
+      {status && <small role="status">{t(status)}</small>}
     </span>
   );
 }

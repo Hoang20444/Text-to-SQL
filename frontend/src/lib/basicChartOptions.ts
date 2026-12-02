@@ -2,6 +2,11 @@ import type { EChartsOption, SeriesOption } from "echarts";
 import type { BasicChartSpec, Column } from "../api/schema";
 import { formatValue } from "./format";
 import {
+  chartTooltipHtml,
+  lightChartTooltip,
+  type TooltipRow,
+} from "./chartTooltip";
+import {
   breakCalendarGaps,
   chartNumberScale,
   chartTimeLabel,
@@ -63,22 +68,6 @@ const gridLine = "#e0e8f0";
 
 function lineSegments(points: ChartPoint[], series: number) {
   return points.map((point) => [point.time, point.series[series]]);
-}
-
-function text(value: unknown) {
-  return String(value ?? "")
-    .replace(/[\r\n]/g, " ")
-    .replaceAll("{", "｛")
-    .replaceAll("}", "｝");
-}
-
-function html(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 type TooltipPoint = { dataIndex?: number; seriesIndex?: number };
@@ -163,7 +152,6 @@ export function buildBasicChartOptions({
     frequencies.get(label) === 1 ? label : `${label} (${column})`,
   );
   const hasLegend = !shares && names.length > 1;
-  const denseTooltip = names.length > 6 || multiAxis;
   const palette =
     fullSpec.series.length <= chartColors.length
       ? chartColors
@@ -187,20 +175,24 @@ export function buildBasicChartOptions({
     dateStyle: "medium",
     timeStyle: "medium",
   });
+  const dateDetails = new Intl.DateTimeFormat(region, {
+    timeZone: "UTC",
+    dateStyle: "medium",
+  });
   const dated =
     dimensions?.semanticRole === "TIME" ||
     ["DATE", "TIMESTAMP"].includes(dimensions?.dataType ?? "");
   const formatLabel = (point: ChartPoint) =>
     dated && point.time !== null ? timeTicks(point.time) : point.category;
-  const grain = time
-    ? daily
-      ? "day"
-      : observedCalendarGrain(points)
-    : undefined;
+  const dateGrain =
+    dated && !daily ? observedCalendarGrain(allPoints) : undefined;
+  const grain = time ? (daily ? "day" : dateGrain) : undefined;
   const source = grain ? breakCalendarGaps(points, grain) : points;
   const total = shares
     ? points.reduce((value, point) => value + (point.series[0] ?? 0), 0)
     : 0;
+  let lastKey: string | undefined;
+  let lastCard = "";
   const detail = (params: unknown) => {
     const active = (
       Array.isArray(params) ? params : [params]
@@ -216,12 +208,16 @@ export function buildBasicChartOptions({
           selection.has(index) ||
           (selection.size === 1 && selection.has(undefined)),
       );
-    const values = indexes.map((index) => {
+    const key = `${active[0]?.dataIndex}:${indexes.join(",")}`;
+    if (lastKey === key) return lastCard;
+    const values: TooltipRow[] = indexes.map((index) => {
       const value = point.original[index];
       return {
-        index,
+        color: shares
+          ? chartColors[(active[0]?.dataIndex ?? 0) % chartColors.length]
+          : colors[index],
         label: names[index],
-        formatted:
+        value:
           value == null
             ? copy("Dữ liệu thiếu")
             : [
@@ -236,34 +232,23 @@ export function buildBasicChartOptions({
       stack && point.original.some((value) => value == null);
     const label =
       dimensions?.dataType === "TIMESTAMP" && point.time !== null
-        ? timeDetails.format(point.time)
-        : formatLabel(point);
-    if (denseTooltip) {
-      const twoColumns = width >= 760 && values.length > 9;
-      const maxWidth = Math.max(
-        175,
-        Math.min(twoColumns ? 520 : 315, width - 42),
-      );
-      const height = compact ? 156 : 184;
-      const rows = values
-        .map(
-          ({ index, label, formatted }) =>
-            `<div role="listitem" style="display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:start;padding:3px 0"><span aria-hidden="true" style="background:${colors[index % colors.length]};width:7px;height:7px;border-radius:50%;margin-top:5px"></span><span style="white-space:normal;overflow-wrap:anywhere">${html(label)}</span><strong style="color:#213755;text-align:end">${html(formatted)}</strong></div>`,
-        )
-        .join("");
-      return `<div style="max-width:${maxWidth}px;font-variant-numeric:tabular-nums"><div style="font-weight:700;padding-bottom:5px">${html(label)}</div>${incompleteStack ? `<div>${html(copy("Thiếu thành phần cộng gộp."))}</div>` : ""}<div role="list" style="${twoColumns ? `display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 19px;width:${maxWidth}px;` : ""}overflow-y:auto;max-height:${height}px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable" tabindex="0">${rows}</div></div>`;
-    }
-
-    return [
-      text(label),
-      ...(incompleteStack ? [copy("Thiếu thành phần cộng gộp.")] : []),
-      ...values.map(
-        ({ label, formatted }) => `${text(label)}: ${text(formatted)}`,
-      ),
-      ...(shares && total > 0
-        ? [percent.format((point.series[0] ?? 0) / total)]
-        : []),
-    ].join("\n");
+        ? /(?:Z|[+-]\d{2}:?\d{2})$/i.test(point.category)
+          ? `${timeDetails.format(point.time)} UTC`
+          : point.category
+        : dimensions?.dataType === "DATE" && point.time !== null && !dateGrain
+          ? dateDetails.format(point.time)
+          : formatLabel(point);
+    if (shares && total > 0)
+      values.push({
+        label: copy("Tỷ trọng trong kết quả"),
+        value: percent.format((point.series[0] ?? 0) / total),
+      });
+    lastKey = key;
+    lastCard = chartTooltipHtml(label, values, {
+      columns: values.length > 10 ? 2 : 1,
+      note: incompleteStack ? copy("Thiếu thành phần cộng gộp.") : undefined,
+    });
+    return lastCard;
   };
   const legendLabels = new Map(
     names.map((name, index) => [
@@ -299,14 +284,7 @@ export function buildBasicChartOptions({
     },
     tooltip: {
       trigger: shares ? "item" : "axis",
-      ...(denseTooltip
-        ? {
-            renderMode: "html" as const,
-            enterable: true,
-            hideDelay: 200,
-            padding: 10,
-          }
-        : {}),
+      ...lightChartTooltip,
       axisPointer: {
         type: vertical ? "shadow" : "line",
         snap: time,
