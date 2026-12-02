@@ -32,6 +32,7 @@ public class QueryService {
   private final SqlGuard guard;
   private final ModelProviderService providers;
   private final RelationshipCardinality cardinality;
+  private final QueryAdmission admission;
 
   public QueryService(
       Store s,
@@ -40,7 +41,8 @@ public class QueryService {
       AiClient ai,
       SqlGuard guard,
       ModelProviderService providers,
-      RelationshipCardinality cardinality) {
+      RelationshipCardinality cardinality,
+      QueryAdmission admission) {
     store = s;
     catalog = c;
     adapters = a;
@@ -48,6 +50,7 @@ public class QueryService {
     this.guard = guard;
     this.providers = providers;
     this.cardinality = cardinality;
+    this.admission = admission;
   }
 
   public Map<String, Object> run(Map<String, Object> b) {
@@ -78,7 +81,10 @@ public class QueryService {
         b.containsKey("followUpQueryId") ? followUpParent(b.get("followUpQueryId"), d) : null;
     String aiQuestion =
         previous == null ? question : followUpQuestion(chainQuestions(previous), question);
-    return execute(w, d, question, aiQuestion, mode, Json.str(b, "providerId"), previous);
+    // Admission after request checks, before history, AI or warehouse work (T-6.3.1).
+    try (var lease = admission.enter()) {
+      return execute(w, d, question, aiQuestion, mode, Json.str(b, "providerId"), previous);
+    }
   }
 
   static final String PREVIOUS_LABEL = "Previous question context: ";
@@ -265,6 +271,22 @@ public class QueryService {
             .compile(context, metrics, dimensions, filters);
     // Data may have changed since the model was saved: prove the "one" side of every join used
     // here again (T-3.3.1), so a key that became duplicated cannot multiply the totals.
+    // Admission before any warehouse work or history (T-6.3.1); the lease is always returned.
+    try (var lease = admission.enter()) {
+      return runCompiled(w, d, engine, context, compiled, metrics, dimensions, filters, limit);
+    }
+  }
+
+  private Map<String, Object> runCompiled(
+      Map<String, Object> w,
+      Map<String, Object> d,
+      String engine,
+      Map<String, Object> context,
+      SemanticCompiler.Compiled compiled,
+      List<String> metrics,
+      List<String> dimensions,
+      List<Map<String, Object>> filters,
+      int limit) {
     cardinality.verify(w, Json.objects(context.get("tables")), compiled.relationships());
     String question =
         "Chỉ số: "
