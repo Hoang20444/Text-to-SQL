@@ -15,9 +15,12 @@ from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
 import httpx
+import sqlglot
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from sqlglot import exp
+from sqlglot.errors import ParseError
 
 from candidate_validation import (
     InvalidAggregation,
@@ -332,6 +335,78 @@ def provider_system_message(request: Input) -> str:
     )
 
 
+_OLLAMA_RESPONSE_SCHEMA = (
+    '{"sql":"<read-only SELECT/CTE SQL>",'
+    '"explanation":"<user-language explanation>",'
+    '"assumptions":["<string>"],'
+    '"selectedMetrics":["<metric name or empty>"],'
+    '"selectedDimensions":["<dimension name or empty>"],'
+    '"chartRecommendation":{"type":"table|number|bar|grouped-bar|line|area|pie",'
+    '"title":"<string>","x":"<output col or null>",'
+    '"series":[{"column":"<output col>","label":"<string>"}],"reason":"<string or null>"},'
+    '"confidence":0.9,"model":"<model name>"} '
+    'Or rejection JSON: {"error":"INSUFFICIENT_CONTEXT|UNSUPPORTED_QUESTION|LOW_CONFIDENCE"}.'
+)
+
+
+def compact_ollama_context(context: dict[str, Any]) -> dict[str, Any]:
+    """Strip empty fields and redundant FK metadata for smaller local Ollama prompts."""
+    has_relationships = bool(context.get("relationships"))
+    compact_tables: list[dict[str, Any]] = []
+    for table in context.get("tables", []):
+        compact_columns: list[dict[str, Any]] = []
+        for col in table.get("columns", []):
+            entry: dict[str, Any] = {
+                "name": col["name"],
+                "dataType": col["dataType"],
+            }
+            if col.get("description"):
+                entry["description"] = col["description"]
+            if col.get("synonyms"):
+                entry["synonyms"] = col["synonyms"]
+            if col.get("nullable") is False:
+                entry["nullable"] = False
+            compact_columns.append(entry)
+        compact_table: dict[str, Any] = {
+            "schema": table["schema"],
+            "name": table["name"],
+            "columns": compact_columns,
+        }
+        if table.get("logicalName"):
+            compact_table["logicalName"] = table["logicalName"]
+        if table.get("description"):
+            compact_table["description"] = table["description"]
+        if table.get("primaryKey"):
+            compact_table["primaryKey"] = table["primaryKey"]
+        if not has_relationships and table.get("foreignKeys"):
+            compact_table["foreignKeys"] = table["foreignKeys"]
+        compact_tables.append(compact_table)
+
+    compact_examples: list[dict[str, Any]] = []
+    for example in context.get("examples", [])[:2]:
+        item: dict[str, Any] = {
+            "question": example["question"],
+            "sql": example["sql"],
+        }
+        if example.get("selectedMetrics"):
+            item["selectedMetrics"] = example["selectedMetrics"]
+        if example.get("selectedDimensions"):
+            item["selectedDimensions"] = example["selectedDimensions"]
+        compact_examples.append(item)
+
+    result: dict[str, Any] = {
+        "tables": compact_tables,
+        "timezone": context.get("timezone", "UTC"),
+        "referenceTime": context.get("referenceTime", ""),
+    }
+    for key in ("metrics", "dimensions", "relationships", "businessRules"):
+        if context.get(key):
+            result[key] = context[key]
+    if compact_examples:
+        result["examples"] = compact_examples
+    return result
+
+
 def provider_payload(
     request: Input,
     context: dict[str, Any],
@@ -339,18 +414,23 @@ def provider_payload(
     *,
     provider_kind: str | None = None,
 ) -> dict[str, Any]:
-    system = provider_system_message(request)
-    response_schema = json.dumps(
-        Candidate.model_json_schema(),
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    system_content = system + " Response schema: " + response_schema
     if provider_kind is None:
         try:
             provider_kind = effective_provider().kind
         except (ValueError, ValidationError):
             provider_kind = None
+    system = provider_system_message(request)
+    if provider_kind == "OLLAMA":
+        system_content = system + " Response schema: " + _OLLAMA_RESPONSE_SCHEMA
+        prompt_context = compact_ollama_context(context)
+    else:
+        response_schema = json.dumps(
+            Candidate.model_json_schema(),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        system_content = system + " Response schema: " + response_schema
+        prompt_context = context
     if (
         provider_kind == "OLLAMA"
         and re.match(r"^qwen3(?:[-:_.]|$)", model, re.IGNORECASE)
@@ -372,7 +452,7 @@ def provider_payload(
                     {
                         "question": request.question,
                         "sqlDialect": request.sqlDialect,
-                        "semanticContext": context,
+                        "semanticContext": prompt_context,
                     },
                     ensure_ascii=False,
                     separators=(",", ":"),
@@ -382,7 +462,7 @@ def provider_payload(
     }
     if provider_kind == "OLLAMA":
         body["options"] = {
-            "num_ctx": int(os.getenv("OLLAMA_NUM_CTX", "2048")),
+            "num_ctx": int(os.getenv("OLLAMA_NUM_CTX", "4096")),
             "num_thread": int(os.getenv("OLLAMA_NUM_THREADS", "8")),
         }
     effort = os.getenv("LLM_REASONING_EFFORT", "")
@@ -470,7 +550,13 @@ def normalize(s: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", s).casefold().strip().rstrip("?!.").split())
 
 
-def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: str) -> Candidate:
+def validate(
+    candidate: Candidate,
+    context: Context | dict[str, Any],
+    dialect: str,
+    *,
+    authorized_context: Context | dict[str, Any] | None = None,
+) -> Candidate:
     if isinstance(context, Context):
         tables = [table.model_dump(by_alias=True) for table in context.tables]
         metrics = [metric.model_dump() for metric in context.metrics]
@@ -479,6 +565,12 @@ def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: s
         tables = context["tables"]
         metrics = context["metrics"]
         dimensions = context["dimensions"]
+    if authorized_context is None:
+        authorized_tables = tables
+    elif isinstance(authorized_context, Context):
+        authorized_tables = [table.model_dump(by_alias=True) for table in authorized_context.tables]
+    else:
+        authorized_tables = authorized_context["tables"]
     if candidate.chartRecommendation.type not in {
         "table",
         "number",
@@ -506,6 +598,7 @@ def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: s
         "delete",
         "detach",
         "drop",
+        "dumpfile",
         "execute",
         "exec",
         "grant",
@@ -526,6 +619,7 @@ def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: s
         "update",
         "use",
         "vacuum",
+        "waitfor",
         "write",
     }
     forbidden_functions = {
@@ -534,17 +628,25 @@ def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: s
         "pg_read_file",
         "pg_read_binary_file",
         "pg_sleep",
+        "pg_terminate_backend",
+        "pg_cancel_backend",
+        "pg_ls_dir",
+        "pg_stat_file",
         "sleep",
         "xp_cmdshell",
         "xp_dirtree",
         "sys_exec",
         "dblink",
         "lo_import",
+        "lo_export",
         "load_extension",
+        "query_to_xml",
         "utl_http",
         "utl_file",
     }
     if forbidden.intersection(tokens) or forbidden_functions.intersection(tokens):
+        raise Controlled("INVALID_MODEL_RESPONSE", 502)
+    if re.search(r"\bFOR\s+(?:KEY\s+|NO\s+KEY\s+)?SHARE\b", candidate.sql, re.IGNORECASE):
         raise Controlled("INVALID_MODEL_RESPONSE", 502)
     if dialect == "SQL_SERVER" and "limit" in tokens:
         raise Controlled("SQL_DIALECT_ERROR", 502)
@@ -552,7 +654,31 @@ def validate(candidate: Candidate, context: Context | dict[str, Any], dialect: s
         raise Controlled("SQL_DIALECT_ERROR", 502)
     if dialect != "MYSQL" and "`" in candidate.sql:
         raise Controlled("SQL_DIALECT_ERROR", 502)
-    available_columns = {column["name"] for table in tables for column in table["columns"]}
+    sqlglot_dialects = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}
+    try:
+        ast = sqlglot.parse_one(candidate.sql, read=sqlglot_dialects[dialect])
+    except ParseError:
+        raise Controlled("INVALID_MODEL_RESPONSE", 502) from None
+    cte_names = {cte.alias_or_name.casefold() for cte in ast.find_all(exp.CTE) if cte.alias_or_name}
+    allowed_qualified = {
+        (str(table["schema"]).casefold(), str(table["name"]).casefold())
+        for table in authorized_tables
+    }
+    allowed_names = {str(table["name"]).casefold() for table in authorized_tables}
+    for ref in ast.find_all(exp.Table):
+        if ref.catalog:
+            raise Controlled("INVALID_MODEL_RESPONSE", 502)
+        ref_name = ref.name.casefold()
+        if not ref.db and ref_name in cte_names:
+            continue
+        if ref.db:
+            if (ref.db.casefold(), ref_name) not in allowed_qualified:
+                raise Controlled("INVALID_MODEL_RESPONSE", 502)
+        elif ref_name not in allowed_names:
+            raise Controlled("INVALID_MODEL_RESPONSE", 502)
+    available_columns = {
+        column["name"] for table in authorized_tables for column in table["columns"]
+    }
     available_columns.update(metric["name"] for metric in metrics)
     available_columns.update(dimension["name"] for dimension in dimensions)
     output_aliases = {
@@ -1035,7 +1161,12 @@ class OpenAICompatibleModelClient:
             candidate.assumptions = assumptions
             # Security/reference/metadata checks apply before any correction and
             # again to the second answer. No provider failure or unsafe SQL retry.
-            return validate(candidate, context, request.sqlDialect)
+            return validate(
+                candidate,
+                context,
+                request.sqlDialect,
+                authorized_context=request.semanticContext,
+            )
 
         async def generate_checked() -> Candidate:
             retried_low_confidence = False
@@ -1357,7 +1488,12 @@ async def generate_with_context(data: Input, execution_mode: str) -> Candidate:
         if execution_mode == "DETERMINISTIC"
         else OpenAICompatibleModelClient()
     )
-    return validate(await client.generate(data, context), context, data.sqlDialect)
+    return validate(
+        await client.generate(data, context),
+        context,
+        data.sqlDialect,
+        authorized_context=data.semanticContext,
+    )
 
 
 def recalled_example_is_valid(example: Example, request: Input) -> bool:
