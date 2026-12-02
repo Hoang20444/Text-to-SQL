@@ -17,9 +17,16 @@ function mentions(normalized: string, candidate: string) {
 
 export function isMonthlyReportQuestion(question: string) {
   const text = normalize(question);
+  const currentMonth =
+    /\b(?:thang nay|thang hien tai|this month|current month)\b/;
+  const namedReport = /\b(?:bao cao|tong quan|report|overview|dashboard)\b/;
+  const investigatesChange =
+    /\b(?:tai sao|vi sao|why)\b/.test(text) &&
+    /\b(?:giam|sut|tang|fell|fall|drop|dropped|decrease|decreased|decline|declined|rise|rose|increase|increased)\b/.test(
+      text,
+    );
   return (
-    /\b(?:bao cao|tong quan|report|overview|dashboard)\b/.test(text) &&
-    /\b(?:thang nay|thang hien tai|this month|current month)\b/.test(text)
+    currentMonth.test(text) && (namedReport.test(text) || investigatesChange)
   );
 }
 

@@ -242,3 +242,10 @@ Commit `fix(visualization): preserve explicit field roles for complex charts`.
 
 - Sprint 4. Giữ vai trò cột được nêu rõ, kiểm alias theo tên trả về, tách cột thứ tự phễu khỏi số khách và nhận năm dạng DECIMAL nguyên trong bump. Khôi phục nhóm từ snapshot đủ khi chỉ có một cách ánh xạ hợp lệ. Hiển thị yêu cầu chỉnh cột khi alias mơ hồ hoặc thiếu.
 - PASS 282 test frontend, build và Prettier. 73 Chrome PASS, gồm 22 snapshot SQL render có tooltip, 22 fixture, 22 ca từ chối và bảy ca nhiều chuỗi. Ba snapshot Ollama đã lưu mở tự động và khớp SQL. Bộ nghiệm thu sinh SQL trực tiếp được chạy riêng.
+
+## 2026-12-02 21:27 UTC+07 · FE báo cáo · module/analytics-report-and-charts
+
+Commit `feat(report): compare closed months using governed KPI snapshots`.
+
+- Điều tra biến động trong báo cáo tháng hiện có. Giữ nguyên KPI, phiên bản, chiều thời gian và múi giờ. Dùng endpoint báo cáo hiện có chạy riêng kỳ trước, kiểm hai kỳ đã kết thúc và dùng phép trừ thập phân chính xác. Chỉ xếp hạng nhóm khi công thức có tính cộng được đã xác định và các nhóm cộng khớp tổng ở cả hai kỳ. Lưu liên kết so sánh và mở SQL của từng kỳ.
+- PASS 24 test liên quan, typecheck và Chrome OIDC với SQL Server Chinook. Tháng 2 so tháng 1/2025 giảm 9,90 USD. Canada giảm 11,88 USD và đã đối chiếu bằng SQL độc lập. Chrome kiểm VI desktop, EN 390 px, bàn phím và tải lại snapshot. Chưa thẩm định bản ngữ. Lưu hai ảnh trong docs/evidence/visualization.

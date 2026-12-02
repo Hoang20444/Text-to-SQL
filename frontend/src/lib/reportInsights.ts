@@ -1,4 +1,9 @@
 import type { ChartSpec, Column, Query, QueryResult } from "../api/schema";
+import type {
+  MonthlyReport,
+  MonthlyReportInput,
+  MonthlyReportSection,
+} from "../api/reportApi";
 import { formatValue } from "./format";
 
 export type ReportSectionKind =
@@ -479,4 +484,292 @@ export function analyzeReportQuery(
     question: copy.compareDays(measure, month),
   });
   return out;
+}
+
+type ResolvedValue = { column: Column; value: Decimal };
+type GroupChange = { key: string; label: string; delta: Decimal };
+export type MonthlyComparison = {
+  previous: ResolvedValue;
+  current: ResolvedValue;
+  delta: Decimal;
+  breakdowns: {
+    dimension: string;
+    label: string;
+    declines: GroupChange[];
+  }[];
+  requestedBreakdowns: number;
+};
+
+function previousMonth(start: string) {
+  if (!/^\d{4}-(?:0[1-9]|1[0-2])-01$/.test(start)) return undefined;
+  const date = new Date(start);
+  date.setUTCMonth(date.getUTCMonth() - 1);
+  const month = date.toISOString().slice(0, 10);
+  return month.startsWith("0000") || !/^\d{4}/.test(month) ? undefined : month;
+}
+
+function hasClosedPeriod(report: MonthlyReport) {
+  // A month begun before the warehouse's calendar boundary is not comparable to a full month.
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: report.timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(report.createdAt));
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+  const part = (key: string) => parts.find(({ type }) => type === key)?.value;
+  return (
+    `${part("year")?.padStart(4, "0")}-${part("month")}-${part("day")}` >=
+    report.period.endExclusive
+  );
+}
+
+function fullMetricResult(
+  report: MonthlyReport,
+  section: MonthlyReportSection | undefined,
+) {
+  if (!section || section.errors.length) return undefined;
+  const matches = section.queries.filter(
+    (query) =>
+      query.selectedMetrics.length === 1 &&
+      query.selectedMetrics[0] === report.metric,
+  );
+  if (matches.length !== 1) return undefined;
+  const query = matches[0];
+  const result = query.result;
+  if (
+    query.status !== "SUCCESS" ||
+    query.datasetId !== report.datasetId ||
+    query.schemaVersion !== report.schemaVersion ||
+    query.semanticVersion !== report.semanticVersion ||
+    !result ||
+    result.truncated ||
+    result.page !== 1 ||
+    result.rows.length !== result.returnedRowCount
+  )
+    return undefined;
+  const column = result.columns.find(
+    (item) => item.name === report.metric && isMeasure(item),
+  );
+  if (!column) return undefined;
+  const values = observe(result, column);
+  return values.length === result.rows.length
+    ? { result, column, values }
+    : undefined;
+}
+
+function total(report: MonthlyReport): ResolvedValue | undefined {
+  const metric = fullMetricResult(
+    report,
+    report.sections.find(({ kind }) => kind === "OVERVIEW"),
+  );
+  if (!metric || metric.values.length !== 1) return undefined;
+  return { column: metric.column, value: metric.values[0].exact };
+}
+
+function subtract(a: Decimal, b: Decimal): Decimal {
+  const scale = Math.max(a.scale, b.scale);
+  return { scale, integer: align(a, scale) - align(b, scale) };
+}
+
+function sum(values: readonly Observation[]): Decimal {
+  return values.reduce(
+    (running, { exact }) => {
+      const scale = Math.max(running.scale, exact.scale);
+      return { integer: align(running, scale) + align(exact, scale), scale };
+    },
+    { integer: 0n, scale: 0 },
+  );
+}
+
+function reconciledGroups(
+  report: MonthlyReport,
+  section: MonthlyReportSection,
+  expected: ResolvedValue,
+) {
+  const groups = fullMetricResult(report, section);
+  if (
+    !groups ||
+    groups.column.unit !== expected.column.unit ||
+    !groups.values.length ||
+    subtract(sum(groups.values), expected.value).integer !== 0n
+  )
+    return undefined;
+  const axis = groups.result.columns.find(
+    (column) =>
+      column.name === section.dimension && column.semanticRole === "DIMENSION",
+  );
+  if (!axis) return undefined;
+  const entries = new Map<Cell, Decimal>();
+  for (const { index, exact } of groups.values) {
+    const label = groups.result.rows[index][axis.name];
+    // Missing labels or duplicate keys do not establish a stable partition.
+    if (label === null || label === undefined || entries.has(label))
+      return undefined;
+    entries.set(label, exact);
+  }
+  return { axis, entries };
+}
+
+// Without an additivity field only a simple SUM of a physical column is attested.
+const identifier =
+  '(?:"(?:[^"]|"")+"|`(?:[^`]|\`\`)+`|\\[(?:[^\\]]|\\]\\])+\\]|[\\p{L}_][\\p{L}\\p{N}_$]*)';
+const directSumExpression = new RegExp(
+  `^\\s*SUM\\s*\\(\\s*${identifier}(?:\\s*\\.\\s*${identifier}){0,2}\\s*\\)\\s*$`,
+  "iu",
+);
+
+export function monthlyComparisonInput(
+  report: MonthlyReport,
+): MonthlyReportInput | undefined {
+  const referenceDate = previousMonth(report.period.startInclusive);
+  const value = total(report);
+  if (!referenceDate || !value || !hasClosedPeriod(report)) return undefined;
+  const definition = report.metrics.find(({ name }) => name === report.metric);
+  const breakdowns =
+    definition && directSumExpression.test(definition.expression)
+      ? report.sections.flatMap((section) =>
+          section.kind === "BREAKDOWN" &&
+          section.dimension &&
+          reconciledGroups(report, section, value)
+            ? [section.dimension]
+            : [],
+        )
+      : [];
+  return {
+    question: report.question,
+    metric: report.metric,
+    timeDimension: report.timeDimension,
+    overviewMetrics: [],
+    breakdowns,
+    adjustmentMetrics: [],
+    schemaVersion: report.schemaVersion,
+    semanticVersion: report.semanticVersion,
+    referenceDate,
+  };
+}
+
+export function compareMonthlyReports(
+  currentReport: MonthlyReport,
+  previousReport: MonthlyReport,
+  numberLocale: string,
+): MonthlyComparison | undefined {
+  const input = monthlyComparisonInput(currentReport);
+  if (
+    !input ||
+    previousReport.datasetId !== currentReport.datasetId ||
+    previousReport.metric !== input.metric ||
+    previousReport.timeDimension !== input.timeDimension ||
+    previousReport.timezone !== currentReport.timezone ||
+    previousReport.schemaVersion !== input.schemaVersion ||
+    previousReport.semanticVersion !== input.semanticVersion ||
+    previousReport.period.startInclusive !== input.referenceDate ||
+    previousReport.period.endExclusive !==
+      currentReport.period.startInclusive ||
+    !hasClosedPeriod(previousReport)
+  )
+    return undefined;
+
+  const previousDefinition = previousReport.metrics.find(
+    ({ name }) => name === input.metric,
+  );
+  const currentDefinition = currentReport.metrics.find(
+    ({ name }) => name === input.metric,
+  );
+  const current = total(currentReport);
+  const previous = total(previousReport);
+  if (
+    !current ||
+    !previous ||
+    !currentDefinition ||
+    !previousDefinition ||
+    currentDefinition.expression !== previousDefinition.expression ||
+    currentDefinition.unit !== previousDefinition.unit ||
+    current.column.unit !== previous.column.unit
+  )
+    return undefined;
+
+  const delta = subtract(current.value, previous.value);
+  const sections = currentReport.sections.filter(
+    ({ kind }) => kind === "BREAKDOWN",
+  );
+  const breakdowns =
+    delta.integer < 0n
+      ? sections.flatMap((section) => {
+          if (
+            !section.dimension ||
+            !input.breakdowns.includes(section.dimension)
+          )
+            return [];
+          const earlier = previousReport.sections.find(
+            (candidate) =>
+              candidate.kind === "BREAKDOWN" &&
+              candidate.dimension === section.dimension,
+          );
+          const before =
+            earlier && reconciledGroups(previousReport, earlier, previous);
+          const after = reconciledGroups(currentReport, section, current);
+          if (!before || !after || before.axis.dataType !== after.axis.dataType)
+            return [];
+          const declines = [...before.entries].flatMap(([key, value]) => {
+            // Compare only exact matching keys. The database's collation may change a group's label.
+            const later = after.entries.get(key);
+            if (!later) return [];
+            const delta = subtract(later, value);
+            return delta.integer < 0n
+              ? [
+                  {
+                    key: JSON.stringify(key),
+                    label: formatValue(key, after.axis, numberLocale),
+                    delta,
+                  },
+                ]
+              : [];
+          });
+          declines.sort((a, b) =>
+            compare(subtract(a.delta, b.delta).integer, 0n),
+          );
+          return [
+            {
+              dimension: section.dimension,
+              label: section.dimensionLabel || section.dimension,
+              declines: declines.slice(0, 3),
+            },
+          ];
+        })
+      : [];
+  return {
+    current,
+    previous,
+    delta,
+    breakdowns,
+    requestedBreakdowns: sections.length,
+  };
+}
+
+export function formatComparisonValue(
+  value: Decimal,
+  column: Column,
+  numberLocale: string,
+) {
+  const negative = value.integer < 0n;
+  const digits = absolute(value.integer)
+    .toString()
+    .padStart(value.scale + 1, "0");
+  const fixed = value.scale
+    ? `${digits.slice(0, -value.scale)}.${digits.slice(-value.scale)}`
+    : digits;
+  const text = formatValue(
+    (negative ? "-" : "") + fixed,
+    { ...column, dataType: "DECIMAL" },
+    numberLocale,
+  );
+  return column.unit?.trim() && column.unit !== "count"
+    ? `${text} ${column.unit}`
+    : text;
 }

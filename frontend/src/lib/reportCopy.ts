@@ -119,6 +119,41 @@ const copy = {
   reportPeriodTitle: ["Báo cáo", "Report"],
   reportMetadata: ["Phạm vi báo cáo", "Report scope"],
   method: ["Cách xác định", "How this was calculated"],
+  investigation: ["Đối chiếu biến động", "Investigate changes"],
+  loadComparison: ["So với tháng trước", "Compare with previous month"],
+  loadingComparison: ["Đang chạy đối chiếu…", "Running comparison…"],
+  runComparisonHelp: [
+    "Chạy báo cáo kỳ trước bằng cùng chỉ số, công thức và chiều thời gian.",
+    "Run the previous month with the same metric, formula, and date dimension.",
+  ],
+  unavailableComparison: [
+    "Cần báo cáo tháng đã kết thúc và có giá trị chỉ số để đối chiếu.",
+    "Comparison requires a closed reporting month with a recorded metric value.",
+  ],
+  incompatibleComparison: [
+    "Kết quả kỳ trước thiếu giá trị hoặc không cùng định nghĩa và phạm vi để so sánh.",
+    "The previous result has no recorded value or uses a different definition or scope.",
+  ],
+  periodChange: ["Chênh lệch", "Change"],
+  groupDeclines: ["Nhóm giảm nhiều nhất", "Largest group declines"],
+  noGroupDeclines: [
+    "Không có nhóm trùng khóa nào ghi nhận giảm trong chiều này.",
+    "No groups with matching keys declined in this dimension.",
+  ],
+  unavailableBreakdowns: [
+    "Một số chiều chưa đủ điều kiện đối soát. Cần công thức SUM trực tiếp và tổng các nhóm ở mỗi kỳ phải khớp chỉ số.",
+    "Some dimensions could not be reconciled. Group attribution requires a direct SUM and group values that reconcile to each period total.",
+  ],
+  noBreakdownsComparison: [
+    "Báo cáo chưa có chiều phân rã để xem nhóm nào giảm.",
+    "This report has no breakdown dimensions to identify declining groups.",
+  ],
+  contributionMethod: [
+    "So sánh các nhóm có cùng khóa và cùng đơn vị. Mỗi chiều phân rã sự thay đổi theo một cách riêng. Các mức giảm cho biết biến động quan sát được. Để xác định nguyên nhân, cần kiểm tra thêm dữ liệu liên quan.",
+    "Compare groups with matching keys and units. Each dimension explains a separate view of the change. The declines describe observed changes. Further evidence is needed to establish causes.",
+  ],
+  currentSql: ["SQL kỳ báo cáo", "Reporting month SQL"],
+  previousSql: ["SQL kỳ trước", "Previous month SQL"],
   versionChanged: [
     "Schema hoặc lớp ngữ nghĩa đã đổi. Tải lại cấu hình trước khi chạy báo cáo.",
     "The schema or semantic model changed. Reload the definition before running the report.",

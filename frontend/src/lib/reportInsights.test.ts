@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Column, Query, QueryResult } from "../api/schema";
-import { analyzeReportQuery } from "./reportInsights";
+import type { MonthlyReport, MonthlyReportSection } from "../api/reportApi";
+import {
+  analyzeReportQuery,
+  compareMonthlyReports,
+  formatComparisonValue,
+  monthlyComparisonInput,
+} from "./reportInsights";
 
 const revenue: Column = {
   name: "revenue",
@@ -229,5 +235,226 @@ describe("report insights computed from warehouse snapshots", () => {
         options,
       ).facts[0].id,
     ).toBe("failed");
+  });
+});
+
+const comparisonDataset = "actual-dataset";
+const versions = { schemaVersion: "schema-1", semanticVersion: "semantic-1" };
+
+function comparisonQuery(
+  columns: Column[],
+  rows: QueryResult["rows"],
+  truncated = false,
+): Pick<Query, "queryId" | "status" | "result"> & Partial<Query> {
+  return {
+    ...snapshot(columns, rows, truncated),
+    selectedMetrics: [revenue.name],
+    datasetId: comparisonDataset,
+    ...versions,
+  };
+}
+
+function monthlyReport(
+  period: MonthlyReport["period"],
+  total: string | null,
+  groups: QueryResult["rows"],
+  expression = "SUM(sales.ledger.amount)",
+): MonthlyReport {
+  const section = (
+    kind: "OVERVIEW" | "BREAKDOWN",
+    query: ReturnType<typeof comparisonQuery>,
+    dimension: string | null,
+  ): MonthlyReportSection => ({
+    id: kind,
+    kind,
+    metricNames: [revenue.name],
+    dimension,
+    dimensionLabel: dimension === country.name ? country.label : null,
+    queries: [query as Query],
+    errors: [],
+  });
+  return {
+    reportId: period.startInclusive,
+    question: "Why did revenue decline?",
+    datasetId: comparisonDataset,
+    createdAt: "2025-05-01T12:00:00Z",
+    status: "SUCCESS",
+    timeDimension: date.name,
+    consistency: "PER_QUERY",
+    timeBasis: "DATASET_LOCAL_CALENDAR",
+    metrics: [
+      {
+        name: revenue.name,
+        description: revenue.label,
+        expression,
+        unit: "USD",
+      },
+    ],
+    timezone: "UTC",
+    period,
+    metric: revenue.name,
+    ...versions,
+    sections: [
+      section(
+        "OVERVIEW",
+        comparisonQuery([revenue], [{ revenue: total }]),
+        null,
+      ),
+      section(
+        "BREAKDOWN",
+        comparisonQuery([country, revenue], groups),
+        country.name,
+      ),
+    ],
+  };
+}
+
+const march = { startInclusive: "2025-03-01", endExclusive: "2025-04-01" };
+const february = {
+  startInclusive: "2025-02-01",
+  endExclusive: march.startInclusive,
+};
+const currentRows = [
+  { country: "A", revenue: "9007199254740993.01" },
+  { country: "B", revenue: "1.03" },
+  { country: "C", revenue: "0.00" },
+];
+const earlierRows = [
+  { country: "A", revenue: "9007199254740993.011" },
+  { country: "B", revenue: "2.030" },
+  { country: "D", revenue: "0.000" },
+];
+
+describe("monthly report comparison using the same governed metric", () => {
+  it("uses both periods' exact totals and sorts matching group declines by value", () => {
+    const current = monthlyReport(march, "9007199254740994.04", currentRows);
+    const earlier = monthlyReport(
+      february,
+      "9007199254740995.041",
+      earlierRows,
+    );
+    expect(monthlyComparisonInput(current)).toEqual({
+      question: current.question,
+      metric: revenue.name,
+      timeDimension: date.name,
+      overviewMetrics: [],
+      breakdowns: [country.name],
+      adjustmentMetrics: [],
+      referenceDate: february.startInclusive,
+      ...versions,
+    });
+
+    const comparison = compareMonthlyReports(current, earlier, "vi-VN")!;
+    expect(formatComparisonValue(comparison.delta, revenue, "vi-VN")).toBe(
+      "-1,001 USD",
+    );
+    expect(comparison.breakdowns[0]).toEqual({
+      dimension: country.name,
+      label: country.label,
+      declines: [
+        { key: '"B"', label: "B", delta: { integer: -1000n, scale: 3 } },
+        { key: '"A"', label: "A", delta: { integer: -1n, scale: 3 } },
+      ],
+    });
+  });
+
+  it.each([
+    "SUM([dbo].[Invoice].[Total])",
+    "sum ( `nla_chinook` . `Invoice` . `Total` )",
+    'SUM("public"."bi.ll"."am""ount")',
+  ])(
+    "recognizes a direct SUM across warehouse identifier syntax (%s)",
+    (expression) => {
+      const current = monthlyReport(
+        march,
+        "9007199254740994.04",
+        currentRows,
+        expression,
+      );
+      expect(monthlyComparisonInput(current)?.breakdowns).toEqual([
+        country.name,
+      ]);
+    },
+  );
+
+  it.each([
+    "COUNT(DISTINCT account_id)",
+    "AVG(amount)",
+    "SUM(amount) - SUM(discount)",
+  ])(
+    "compares overall values without decomposing an unproven additive metric (%s)",
+    (expression) => {
+      const current = monthlyReport(
+        march,
+        "10",
+        [{ country: "A", revenue: "10" }],
+        expression,
+      );
+      const earlier = monthlyReport(
+        february,
+        "11",
+        [{ country: "A", revenue: "11" }],
+        expression,
+      );
+      expect(monthlyComparisonInput(current)?.breakdowns).toEqual([]);
+      expect(compareMonthlyReports(current, earlier, "en-US")).toMatchObject({
+        delta: { integer: -1n, scale: 0 },
+        breakdowns: [],
+        requestedBreakdowns: 1,
+      });
+    },
+  );
+
+  it("does not attribute a decline for missing or unreconciled breakdown observations", () => {
+    const current = monthlyReport(march, "10", [
+      { country: "A", revenue: "10" },
+    ]);
+    const incomplete = monthlyReport(february, "11", [
+      { country: "A", revenue: "11" },
+    ]);
+    const result = incomplete.sections[1].queries[0].result!;
+    expect(
+      compareMonthlyReports(current, incomplete, "en-US")?.breakdowns,
+    ).toHaveLength(1);
+    result.truncated = true;
+    expect(
+      compareMonthlyReports(current, incomplete, "en-US")?.breakdowns,
+    ).toEqual([]);
+    result.truncated = false;
+    result.rows[0].revenue = "10.999";
+    expect(
+      compareMonthlyReports(current, incomplete, "en-US")?.breakdowns,
+    ).toEqual([]);
+  });
+
+  it("requires comparable definitions, scopes, calendar boundaries, and non-null totals", () => {
+    const current = monthlyReport(march, "10", []);
+    const earlier = monthlyReport(february, "11", []);
+    expect(
+      compareMonthlyReports(current, { ...earlier, datasetId: "other" }, "en"),
+    ).toBeUndefined();
+    expect(
+      compareMonthlyReports(
+        current,
+        { ...earlier, semanticVersion: "semantic-2" },
+        "en",
+      ),
+    ).toBeUndefined();
+    expect(
+      compareMonthlyReports(
+        current,
+        { ...earlier, timezone: "Asia/Tokyo" },
+        "en",
+      ),
+    ).toBeUndefined();
+    const missing = monthlyReport(february, null, []);
+    expect(compareMonthlyReports(current, missing, "en")).toBeUndefined();
+    current.timezone = "America/Los_Angeles";
+    current.createdAt = "2025-04-01T05:00:00Z";
+    expect(monthlyComparisonInput(current)).toBeUndefined();
+    current.createdAt = "2025-04-01T09:00:00Z";
+    expect(monthlyComparisonInput(current)?.referenceDate).toBe(
+      february.startInclusive,
+    );
   });
 });

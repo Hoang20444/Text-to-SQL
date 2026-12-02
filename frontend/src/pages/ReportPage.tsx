@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useMemo, useState } from "react";
 import {
   Link,
   useLocation,
@@ -6,7 +6,12 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -52,7 +57,12 @@ import {
 } from "../lib/reportIntent";
 import { KpiTooltip } from "../components/KpiTooltip";
 import { useReportCopy } from "../lib/reportCopy";
-import { analyzeReportQuery } from "../lib/reportInsights";
+import {
+  analyzeReportQuery,
+  compareMonthlyReports,
+  formatComparisonValue,
+  monthlyComparisonInput,
+} from "../lib/reportInsights";
 import "./report.css";
 
 const route = "/query/report";
@@ -68,6 +78,13 @@ type ReportDraft = {
 };
 const reportUrl = (datasetId: string, reportId: string) =>
   `${route}/${encodeURIComponent(datasetId)}/${encodeURIComponent(reportId)}`;
+
+function reportTab(view: "sql" | "summary", comparisonId: string | null) {
+  const params = new URLSearchParams();
+  if (view === "sql") params.set("view", "sql");
+  if (comparisonId) params.set("compare", comparisonId);
+  return params.size ? `?${params}` : "";
+}
 
 export function ReportPage() {
   const copy = useReportCopy();
@@ -543,6 +560,8 @@ function SavedReport({
   const copy = useReportCopy();
   const [params] = useSearchParams();
   const technical = params.get("view") === "sql";
+  const comparisonId = params.get("compare");
+  const path = reportUrl(datasetId, reportId);
   const resource = useQuery({
     queryKey: ["monthly-report", datasetId, reportId],
     queryFn: ({ signal }) => reportApi.get(datasetId, reportId, signal),
@@ -555,13 +574,13 @@ function SavedReport({
           <Tabs
             items={[
               {
-                to: reportUrl(datasetId, reportId),
+                to: path + reportTab("summary", comparisonId),
                 label: copy("summary"),
                 icon: <ChartNoAxesCombined size={17} />,
                 active: !technical,
               },
               {
-                to: reportUrl(datasetId, reportId) + "?view=sql",
+                to: path + reportTab("sql", comparisonId),
                 label: copy("sql"),
                 icon: <Code2 size={17} />,
                 active: technical,
@@ -621,19 +640,193 @@ function SavedReport({
                   (section) => section.kind === "ADJUSTMENT",
                 ),
               ].map((section) => (
-                <ReportSection
-                  key={section.id}
-                  section={section}
-                  metrics={report.metrics}
-                  period={report.period}
-                  datasetId={report.datasetId}
-                />
+                <Fragment key={section.id}>
+                  <ReportSection
+                    section={section}
+                    metrics={report.metrics}
+                    period={report.period}
+                    datasetId={report.datasetId}
+                  />
+                  {section.kind === "OVERVIEW" && (
+                    <MonthlyInvestigation
+                      key={report.reportId}
+                      report={report}
+                    />
+                  )}
+                </Fragment>
               ))}
             </div>
           )}
         </>
       )}
     </Resource>
+  );
+}
+
+function MonthlyInvestigation({ report }: { report: MonthlyReport }) {
+  const heading = useId();
+  const copy = useReportCopy();
+  const context = useWarehouse();
+  const auth = useAuth();
+  const client = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const numberLocale = navigator.language;
+  const comparisonId = params.get("compare");
+  const canCompare =
+    auth.can("ANALYST") && context.datasetId === report.datasetId;
+  const input = useMemo(() => monthlyComparisonInput(report), [report]);
+  const saved = useQuery({
+    queryKey: ["monthly-report", report.datasetId, comparisonId],
+    queryFn:
+      canCompare && comparisonId
+        ? ({ signal }) => reportApi.get(report.datasetId, comparisonId, signal)
+        : skipToken,
+  });
+  const lookup = useMutation({
+    mutationFn: (request: NonNullable<typeof input>) =>
+      reportApi.run(report.datasetId, request),
+    onSuccess: (previous) =>
+      client.setQueryData(
+        ["monthly-report", previous.datasetId, previous.reportId],
+        previous,
+      ),
+  });
+  const previous = saved.data;
+  const error = lookup.error || saved.error;
+  const loading =
+    lookup.isPending || (Boolean(comparisonId) && saved.isPending);
+  const comparison = useMemo(
+    () => previous && compareMonthlyReports(report, previous, numberLocale),
+    [report, previous, numberLocale],
+  );
+
+  if (!canCompare) return null;
+
+  const periodLabel = (date: string) =>
+    new Intl.DateTimeFormat(numberLocale, {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(date));
+  const value = (
+    exact: NonNullable<typeof comparison>["delta"],
+    column: NonNullable<typeof comparison>["current"]["column"],
+  ) => formatComparisonValue(exact, column, numberLocale);
+
+  return (
+    <section
+      className="report-investigation"
+      aria-labelledby={heading}
+      aria-busy={loading}
+    >
+      <div className="report-investigation-heading">
+        <div>
+          <h2 id={heading}>{copy("investigation")}</h2>
+          {!previous && (
+            <p>{copy(input ? "runComparisonHelp" : "unavailableComparison")}</p>
+          )}
+        </div>
+        {input && !previous && (
+          <Button
+            disabled={loading}
+            onClick={() => {
+              lookup.mutate(input, {
+                onSuccess: (baseline) =>
+                  setParams((prior) => {
+                    const next = new URLSearchParams(prior);
+                    next.set("compare", baseline.reportId);
+                    return next;
+                  }),
+              });
+            }}
+          >
+            {copy(loading ? "loadingComparison" : "loadComparison")}
+          </Button>
+        )}
+      </div>
+      {error && <ErrorState error={localizedReportError(error, copy)} />}
+      {previous && !comparison && (
+        <Notice tone="warning">{copy("incompatibleComparison")}</Notice>
+      )}
+      {previous && comparison && (
+        <>
+          <dl className="report-investigation-values">
+            <div>
+              <dt>{periodLabel(previous.period.startInclusive)}</dt>
+              <dd>
+                {value(comparison.previous.value, comparison.previous.column)}
+              </dd>
+            </div>
+            <div>
+              <dt>{periodLabel(report.period.startInclusive)}</dt>
+              <dd>
+                {value(comparison.current.value, comparison.current.column)}
+              </dd>
+            </div>
+            <div>
+              <dt>{copy("periodChange")}</dt>
+              <dd>{value(comparison.delta, comparison.current.column)}</dd>
+            </div>
+          </dl>
+          {comparison.delta.integer < 0n && (
+            <div className="report-investigation-groups">
+              {comparison.breakdowns.length > 0 && (
+                <h3>{copy("groupDeclines")}</h3>
+              )}
+              {comparison.breakdowns.map(({ dimension, label, declines }) => (
+                <div key={dimension}>
+                  <strong>{label}</strong>
+                  {declines.length ? (
+                    <ul>
+                      {declines.map(({ key, label: name, delta }) => (
+                        <li key={key}>
+                          <span>{name}</span>
+                          <span>{value(delta, comparison.current.column)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>{copy("noGroupDeclines")}</p>
+                  )}
+                </div>
+              ))}
+              {comparison.breakdowns.length > 0 && (
+                <details>
+                  <summary>{copy("method")}</summary>
+                  <p>{copy("contributionMethod")}</p>
+                </details>
+              )}
+              {comparison.requestedBreakdowns === 0 && (
+                <p>{copy("noBreakdownsComparison")}</p>
+              )}
+              {comparison.breakdowns.length <
+                comparison.requestedBreakdowns && (
+                <p>{copy("unavailableBreakdowns")}</p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+      {previous && (
+        <div className="report-follow-ups">
+          <Link
+            className="text-link"
+            to={
+              reportUrl(report.datasetId, report.reportId) +
+              reportTab("sql", previous.reportId)
+            }
+          >
+            {copy("currentSql")} <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+          <Link
+            className="text-link"
+            to={reportUrl(previous.datasetId, previous.reportId) + "?view=sql"}
+          >
+            {copy("previousSql")} <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
+    </section>
   );
 }
 
