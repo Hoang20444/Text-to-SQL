@@ -30,3 +30,10 @@ Commit `feat(frontend): connect sprint 4 knowledge and analytics results`.
 - T-4.1.3 đến T-4.3.1: port AI Knowledge, follow-up, sáu tab kết quả, chart controls từ repo gốc. Java nhận mã truy vấn trước thay vì yêu cầu FE tự ghép câu hỏi.
 - Dữ liệu biểu đồ lấy từ snapshot Java. Hỗ trợ trục thời gian, tooltip giữ chính xác DECIMAL/BIGINT, xem trước bảng, xuất SVG và cỡ trang theo viewport.
 - PASS 111 test, build và Prettier. Nhật ký lần trước đã kiểm browser ba độ rộng với Chinook. Đợt này cần xác nhận ghép nhánh và chạy lại smoke.
+
+## 2026-12-02 13:22 UTC+07 · Sprint 5 · FE · module/hoang-sprint-05
+
+Commit `feat(frontend): connect sprint 5 ingestion to upstream Java APIs`.
+
+- T-5.1.3, T-5.2.3, T-5.3.3: dùng luồng nguồn, nạp file từ repo gốc và giữ contract/role của Hoàng. Java xác thực trước khi nạp; UI dùng nội dung upload, metadata và các trạng thái thật.
+- PASS build và 118 test FE. Browser đã đi qua upload CSV, mapping, nạp 2 dòng và xuất hiện hành động mở dataset trên kho thử PostgreSQL. Kiểm chứng riêng các bước SQL và phân quyền sẽ ghi theo kết quả thực.

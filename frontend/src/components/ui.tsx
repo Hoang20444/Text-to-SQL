@@ -116,7 +116,13 @@ export function Field({
     </label>
   );
 }
-export function Badge({ status }: { status: string }) {
+export function Badge({
+  status,
+  label = status,
+}: {
+  status: string;
+  label?: string;
+}) {
   const good = [
     "ACTIVE",
     "SUCCESS",
@@ -144,7 +150,7 @@ export function Badge({ status }: { status: string }) {
       className={`badge ${good ? "good" : running ? "blue" : warning ? "warning" : "bad"}`}
     >
       <span className={running ? "dot pulsing" : "dot"} />
-      {status}
+      {label}
     </span>
   );
 }

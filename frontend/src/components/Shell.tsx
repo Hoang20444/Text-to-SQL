@@ -4,6 +4,7 @@ import {
   MessageCircle,
   BarChart3,
   Activity,
+  CloudUpload,
   Database,
   GitBranch,
   BrainCircuit,
@@ -35,6 +36,7 @@ export const navigation = [
   { to: "/catalog", label: "Data Catalog", icon: Table2 },
   { to: "/warehouses", label: "Kho dữ liệu", icon: Database },
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },
+  { to: "/ingestion", label: "Nạp dữ liệu", icon: CloudUpload },
   { to: "/monitoring", label: "Giám sát", icon: Activity },
   { to: "/semantic", label: "Ngữ nghĩa nghiệp vụ", icon: GitBranch },
   { to: "/knowledge", label: "Tri thức AI", icon: BrainCircuit },
@@ -72,7 +74,8 @@ export function Shell() {
   const current = navigation.find((n) =>
     n.to === "/"
       ? location.pathname === "/"
-      : location.pathname.startsWith(n.to),
+      : location.pathname.startsWith(n.to) ||
+        (n.to === "/ingestion" && location.pathname.startsWith("/import/sql")),
   );
   useEffect(() => {
     setOpen(false);
