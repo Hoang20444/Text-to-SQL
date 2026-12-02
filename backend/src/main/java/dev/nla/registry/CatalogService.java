@@ -37,8 +37,7 @@ public class CatalogService {
     var adapter = adapters.get(w);
     try (Connection connection =
         adapter.connect(w, adapters.password(store.credential(warehouseId)))) {
-      Set<String> schemas = new HashSet<>(adapter.discoverSchemas(connection));
-      var tables = adapter.discoverTables(connection, schemas);
+      var tables = adapter.discoverTables(connection, Set.of());
       snapshots.put(warehouseId, new Snapshot(System.currentTimeMillis(), tables));
       return tables;
     } catch (SQLException e) {

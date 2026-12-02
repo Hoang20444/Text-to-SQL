@@ -20,6 +20,7 @@ public interface WarehouseAdapter {
 
   List<String> discoverSchemas(Connection connection) throws SQLException;
 
+  /** An empty schema set discovers all visible non-system schemas. */
   List<Map<String, Object>> discoverTables(Connection connection, Set<String> schemas)
       throws SQLException;
 

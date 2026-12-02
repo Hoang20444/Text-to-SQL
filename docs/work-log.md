@@ -203,3 +203,11 @@ Commit `fix(data): infer exact numeric file types efficiently`.
 - Giới hạn ở parser nạp file Sprint 5 (T-5.3.1). Nhận diện ký pháp khoa học và số ngoài BIGINT khi biểu diễn chính xác bằng DECIMAL(38,10). Giữ nguyên số có số 0 ở đầu, kiểu không biểu diễn chính xác và giá trị vượt miền dưới dạng chuỗi. Dừng suy luận kiểu khi đã chốt STRING. Tất cả ô vẫn được đọc, xác thực và ghi nguyên giá trị vào spool.
 - PASS 63 test file-service/data và 2 test đánh giá cần môi trường AI. FastAPI xác thực và đọc đủ 13 định dạng. 10 ca CSV đã đối chiếu từ kiểu suy luận đến bộ chuyển đổi giá trị Java 21. Mã tích hợp thư viện và định dạng trao đổi giữ nguyên.
 - Trên hai CSV 60.000 dòng × 20 cột, trung vị 5 lượt đo parse, suy luận và ghi spool lần lượt giảm từ 1,791 s xuống 0,800 s với cột hỗn hợp và từ 1,208 s xuống 0,917 s với cột số. So với baseline `2a4e48d`, metadata và SHA-256 spool bằng nhau. Chưa đo thời gian ghi vào warehouse.
+
+## 2026-12-02 20:55 UTC+07 · Backend và QA · module/analytics-report-and-charts
+
+Commit `fix(backend): batch warehouse column discovery by schema`.
+
+- Tối ưu hạng mục quét metadata Sprint 2 (T-2.1.1). JDBC quét cột một lần cho mỗi schema có bảng, ghép lại theo đúng catalog/schema và tên bảng, giữ thứ tự cột gốc. Từ điển dữ liệu bỏ lần liệt kê schema bị lặp. Giữ API, mô hình, giới hạn và quyền truy cập hiện hành.
+- Trên PostgreSQL, MySQL và SQL Server, fixture có ba bảng/view trong schema cần đọc và schema/bảng gần tên chứa dấu gạch dưới. Quét theo lô trả đúng tên bảng, đúng thứ tự cột và khóa chính, với một lần gọi JDBC lấy cột so với ba lần của đường gọi cũ. Phép đo đếm lời gọi metadata, chưa đo độ trễ API toàn tuyến.
+- PASS 29 test Java 21 gồm discovery, query, registry, data quality và file ingestion trên ba engine. Test Java file ingestion dùng parser giả lập. Giữ nguyên các file Backend Sprint 8.
