@@ -14,3 +14,12 @@ Commit `feat(frontend): connect sprint 2 warehouse registry and catalog`.
 - Port UI Warehouses và Data Catalog từ `toannnnq1424/text-to-sql`, nối Java của Hoàng. Hiển thị khóa chính/ngoại qua metadata thật. Danh sách warehouse chấp nhận writer chưa cấu hình (`null`).
 - Settings gọi API thử kết nối model đã lưu, giới hạn ADMIN. Giữ luồng SQL viewer, copy và cảnh báo cắt dòng hiện có.
 - PASS build, format và 102 test frontend trước khi tích hợp Sprint 1. Browser QA đã kiểm tra kết nối PostgreSQL với ADMIN, tìm bảng và mở chi tiết Catalog với ADMIN/ANALYST. Chưa gọi probe model online.
+
+## 2026-12-02 13:18 UTC+07 · Sprint 3 · Frontend · module/hoang-sprint-03-04
+
+Commit `feat(frontend): bring sprint 3 semantic workbench to develop`.
+
+- Port từ `toannnnq1424/text-to-sql` phần định nghĩa nghiệp vụ, validate/lưu model, chạy thử metric và duyệt gợi ý AI. Dùng contract Java của Hoàng cho phiên bản và endpoint.
+- Build TypeScript và Vite đạt. Module dùng Wren Engine gián tiếp qua Java và Python hiện hữu. Không thêm fork hoặc runtime MCP Toolbox vào repo này.
+
+- PASS 106 test frontend ở nhánh phát triển.
