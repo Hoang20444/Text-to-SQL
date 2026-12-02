@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -33,6 +38,8 @@ import { settingsApi } from "../api/settingsApi";
 import { QueryRequestSchema, type Mode } from "../api/schema";
 import { engineLabel, formatDate } from "../lib/format";
 import { followUpQuestionLimit, limitCodePoints } from "../lib/followUp";
+import { isMonthlyReportQuestion } from "../lib/reportIntent";
+import { useReportCopy } from "../lib/reportCopy";
 import { Artwork } from "../components/Artwork";
 import { PageHeading } from "../components/Shell";
 import {
@@ -49,6 +56,7 @@ import {
 } from "../components/ui";
 export function QueryPage() {
   const copy = useSprintSixCopy();
+  const reportCopy = useReportCopy();
   const c = useWarehouse(),
     auth = useAuth(),
     navigate = useNavigate(),
@@ -123,6 +131,7 @@ export function QueryPage() {
   const selectedProvider = availableProviders.find(
     (provider) => provider.providerId === providerId,
   );
+  const reportIntent = !parentQueryId && isMonthlyReportQuestion(question);
   const providerReady =
     mode === "DETERMINISTIC" ||
     (mode === "AUTO" ? Boolean(automaticProvider) : Boolean(selectedProvider));
@@ -175,11 +184,14 @@ export function QueryPage() {
   }, [startedAt]);
   const submit = () => {
     if (controller.current || (parentQueryId && !parentMatchesDataset)) return;
+    if (reportIntent) {
+      navigate("/query/report", { state: { question: question.trim() } });
+      return;
+    }
     const valid = QueryRequestSchema.safeParse({
       warehouseId: c.warehouseId,
       datasetId: c.datasetId,
       question,
-      ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
       ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
       mode,
       ...(mode === "API" && providerId ? { providerId } : {}),
@@ -213,7 +225,7 @@ export function QueryPage() {
     c.warehouse?.status === "ACTIVE" &&
     c.dataset?.status === "ACTIVE" &&
     auth.can("ANALYST") &&
-    providerReady &&
+    (providerReady || reportIntent) &&
     (!parentQueryId || (parentMatchesDataset && !parentQuery.isPending));
   return (
     <>
@@ -225,6 +237,15 @@ export function QueryPage() {
         }
         description="Đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh để khám phá dữ liệu trong warehouse. Hệ thống phân tích câu hỏi, sinh SQL, thực thi và hiển thị kết quả cùng giải thích chi tiết."
         art={<Artwork />}
+        actions={
+          <Link
+            className="button secondary"
+            to="/query/report"
+            state={{ question }}
+          >
+            {reportCopy("open")}
+          </Link>
+        }
       />
       {c.error && <ErrorState error={c.error} retry={c.reload} />}
       {parentQuery.isError && (
@@ -389,7 +410,9 @@ export function QueryPage() {
                   ) : (
                     <Send size={19} />
                   )}{" "}
-                  {copy(mutation.isPending ? "Đang xử lý…" : "Gửi")}
+                  {reportIntent
+                    ? reportCopy("open")
+                    : copy(mutation.isPending ? "Đang xử lý…" : "Gửi")}
                 </Button>
                 {mutation.isPending && (
                   <Button onClick={cancel}>
@@ -399,17 +422,19 @@ export function QueryPage() {
                 )}
               </div>
               <p className="mode-explanation">
-                {mode === "DETERMINISTIC"
-                  ? "Offline không gọi AI, Ollama hoặc API. Chỉ khớp câu hỏi với ví dụ SQL đã được khai báo cho dataset và dialect; không tự suy luận câu hỏi mới."
-                  : mode === "AUTO"
-                    ? automaticProvider
-                      ? `Gọi model mặc định: ${automaticProvider.name} · ${providerLabel(automaticProvider)}. Lỗi provider được hiển thị, không tự chuyển sang Offline.`
-                      : "Chưa có model mặc định khả dụng. ADMIN có thể cấu hình tại Cài đặt."
-                    : selectedProvider
-                      ? `Sẽ gọi ${selectedProvider.name} · ${providerLabel(selectedProvider)}. Việc chọn dataset/ngữ cảnh không thay đổi model này.`
-                      : "Chọn một cấu hình API online hoặc Ollama local trước khi gửi câu hỏi."}
+                {reportIntent
+                  ? reportCopy("entry")
+                  : mode === "DETERMINISTIC"
+                    ? "Offline không gọi AI, Ollama hoặc API. Chỉ khớp câu hỏi với ví dụ SQL đã được khai báo cho dataset và dialect; không tự suy luận câu hỏi mới."
+                    : mode === "AUTO"
+                      ? automaticProvider
+                        ? `Gọi model mặc định: ${automaticProvider.name} · ${providerLabel(automaticProvider)}. Lỗi provider được hiển thị, không tự chuyển sang Offline.`
+                        : "Chưa có model mặc định khả dụng. ADMIN có thể cấu hình tại Cài đặt."
+                      : selectedProvider
+                        ? `Sẽ gọi ${selectedProvider.name} · ${providerLabel(selectedProvider)}. Việc chọn dataset/ngữ cảnh không thay đổi model này.`
+                        : "Chọn một cấu hình API online hoặc Ollama local trước khi gửi câu hỏi."}
               </p>
-              {providers.error && (
+              {!reportIntent && providers.error && (
                 <ErrorState
                   error={providers.error}
                   retry={() => void providers.refetch()}

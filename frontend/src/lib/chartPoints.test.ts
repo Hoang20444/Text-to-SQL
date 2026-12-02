@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { chartPoints } from "./chartPoints";
+import { breakDailyGaps, chartPoints, parseChartTime } from "./chartPoints";
 import { formatValue } from "./format";
 import type { Column, QueryResult } from "../api/schema";
 
@@ -33,4 +33,29 @@ it("keeps literal column aliases, time intervals and original decimal values", (
   expect(second.time! - first.time!).toBe(10 * 86_400_000);
   expect(formatValue(first.original[0], metric, "en-US")).toBe("9,876.12000");
   expect(formatValue("-0.12000", metric, "vi-VN")).toBe("-0,12000");
+});
+
+it("marks an unobserved day as a visual break while preserving the points on either side", () => {
+  const monday = {
+    index: 0,
+    category: "2025-01-06",
+    time: parseChartTime("2025-01-06"),
+    series: [3.15],
+    original: ["3.15"],
+  };
+  const friday = {
+    index: 1,
+    category: "2025-01-10",
+    time: parseChartTime("2025-01-10"),
+    series: [22],
+    original: ["22"],
+  };
+  const [first, gap, last] = breakDailyGaps([monday, friday]);
+  expect(first).toBe(monday);
+  expect(gap).toMatchObject({
+    time: parseChartTime("2025-01-07"),
+    series: [null],
+    original: [null],
+  });
+  expect(last).toBe(friday);
 });

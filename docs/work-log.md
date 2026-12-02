@@ -1,5 +1,13 @@
 # Nhật ký triển khai
 
+## 2026-12-02 14:19 UTC+07 · Báo cáo tháng · Frontend · module/analytics-report-and-charts
+
+Commit `feat(frontend): redesign analytics charts and monthly reports`.
+
+- Nối form báo cáo và Chi tiết SQL với Java. Dùng bố cục sáng, dãy KPI và hai biểu đồ cạnh nhau trên desktop. Nhãn biểu đồ đọc từ semantic model đã chụp theo báo cáo. Thanh ngang có nhãn giá trị, đường lịch giữ điểm quan sát độc lập, bảng cho phép đối chiếu dữ liệu.
+- PASS TypeScript/Vite, Prettier vùng thay đổi và 179 test Vitest. Chrome/Keycloak kiểm tiếng Việt ở 1440 px và tiếng Anh ở 390 px, 4 câu SQL, 5 thanh có nhãn, đủ 6 điểm ngày, đổi bảng/biểu đồ, mở lại snapshot, sửa định nghĩa và tải SVG ở kết quả gốc. Dữ liệu và định dạng vùng vi-VN được giữ khi đổi tiếng Anh. Chưa có đánh giá dịch thuật độc lập.
+- Giải thích phạm vi và cơ chế trong [Báo cáo tháng và diễn giải kết quả](contracts/monthly-report.md). Hai commit trên nhánh công việc local của repo Hoàng.
+
 ## 2026-12-02 14:18 UTC+07 · Báo cáo tháng · Backend · module/analytics-report-and-charts
 
 Commit `feat(backend): execute monthly reports from approved metrics`.
