@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { QueryResult } from "../api/schema";
 import { useLocale } from "../app/providers";
 import {
@@ -65,7 +65,20 @@ export function IntermediateChart({
     globalThis.navigator?.language || (locale === "en" ? "en-US" : "vi-VN");
   const id = useId();
   const [selection, setSelection] = useState(0);
-  const plot = buildIntermediateChart(result, config);
+  const plot = useMemo(
+    () => buildIntermediateChart(result, config),
+    [result, config],
+  );
+  const entries = useMemo(
+    () =>
+      "kind" in plot &&
+      (plot.kind === "combo" ||
+        plot.kind === "histogram" ||
+        plot.kind === "treemap")
+        ? makeEntries(plot, region, words)
+        : [],
+    [plot, region, words],
+  );
   if ("error" in plot)
     return (
       <p className="intermediate-chart-message" role="status">
@@ -91,7 +104,6 @@ export function IntermediateChart({
         language={locale === "en" ? "en" : "vi"}
       />
     );
-  const entries = makeEntries(plot, region, words);
   const index = Math.min(selection, entries.length - 1);
   const selected = entries[index];
   const label = words[plot.kind];

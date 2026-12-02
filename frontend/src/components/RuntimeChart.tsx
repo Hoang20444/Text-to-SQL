@@ -40,6 +40,7 @@ export function RuntimeChart({
   height = 374,
   showExport = true,
   seriesList = false,
+  preserveZoom = false,
   onSelectDatum,
 }: {
   option: EChartsOption;
@@ -47,6 +48,7 @@ export function RuntimeChart({
   height?: number;
   showExport?: boolean;
   seriesList?: boolean;
+  preserveZoom?: boolean;
   onSelectDatum?: (datum: unknown) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -84,6 +86,7 @@ export function RuntimeChart({
     const element = host.current;
     if (!element) return;
     let observer: ResizeObserver | undefined;
+    let resizeFrame = 0;
     let disposed = false;
     void import("../lib/echartsRuntime")
       .then(({ init }) => {
@@ -98,7 +101,22 @@ export function RuntimeChart({
           setSelection(selectedSeries.current);
         });
         if (typeof ResizeObserver !== "undefined") {
-          observer = new ResizeObserver(() => chart.current?.resize());
+          observer = new ResizeObserver(() => {
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame = requestAnimationFrame(() => {
+              const instance = chart.current;
+              const width = element.clientWidth;
+              const height = element.clientHeight;
+              if (
+                instance &&
+                width &&
+                height &&
+                (Math.abs(instance.getWidth() - width) >= 1 ||
+                  Math.abs(instance.getHeight() - height) >= 1)
+              )
+                instance.resize({ width, height });
+            });
+          });
           observer.observe(element);
         }
         setStatus("ready");
@@ -109,6 +127,7 @@ export function RuntimeChart({
     return () => {
       disposed = true;
       observer?.disconnect();
+      cancelAnimationFrame(resizeFrame);
       chart.current?.dispose();
       chart.current = null;
     };
@@ -117,11 +136,24 @@ export function RuntimeChart({
   useEffect(() => {
     if (!rendererReady || !chart.current) return;
     try {
+      const previousZoom = preserveZoom
+        ? (chart.current.getOption()?.dataZoom as
+            Array<{ start?: number; end?: number }> | undefined)
+        : undefined;
+      const zoom =
+        Array.isArray(option.dataZoom) && previousZoom
+          ? option.dataZoom.map((setting, index) => ({
+              ...setting,
+              start: previousZoom[index]?.start ?? setting.start,
+              end: previousZoom[index]?.end ?? setting.end,
+            }))
+          : option.dataZoom;
       const final = {
         animation: false,
         backgroundColor: "#ffffff",
         textStyle: { fontFamily: font, color: "#314861" },
         ...option,
+        dataZoom: zoom,
         legend: legend
           ? { ...legend, selected: { ...legend.selected, ...selection } }
           : option.legend,
@@ -141,7 +173,7 @@ export function RuntimeChart({
     } catch {
       setStatus("error");
     }
-  }, [legend, option, rendererReady]);
+  }, [legend, option, rendererReady, preserveZoom]);
 
   return (
     <div className="runtime-chart" data-renderer="echarts">

@@ -169,3 +169,12 @@ Commit `fix(ai): ground complex chart requests in result shape`.
 - Python bổ sung hợp đồng cho kiểu biểu đồ được nêu rõ trong câu hỏi, giữ alias, mức nhóm, dữ liệu quan sát và thứ tự chuỗi. Giữ nguyên cổng kiểm SQL và hợp đồng Java.
 - PASS 530 test Python. Sáu câu Ollama 4B được đối chiếu với SQL độc lập và toàn bộ trang snapshot. Trước sửa có 2/6 ca khớp alias và giá trị. Sau sửa có 3/6 và ba ca hết giờ. Thử nghiệm prompt rút gọn đạt 0/6 và đã bỏ. Chưa xác nhận tăng tốc model.
 - Chrome mở ba ca đạt từ lịch sử thật và so số điểm, giá trị gốc hoặc thống kê được vẽ. Minh chứng lưu dưới `docs/evidence/visualization/ollama-complex/`.
+
+## 2026-12-02 20:27 UTC+07 · FE và QA · module/analytics-report-and-charts
+
+Commit `feat(visualization): improve chart fidelity and verify all tooltips`.
+
+- Cải thiện bố cục toàn bộ 22 dạng, thông báo phạm vi snapshot và mở bảng nguồn theo nhu cầu. Gợi ý biểu đồ kiểm vai trò semantic, grain và cột thực trả về. Treemap kiểm tính đầy đủ, combo có zoom và tooltip timestamp theo trục. Waterfall, Box, OHLC và Anomaly phân biệt rõ dữ liệu, ngưỡng hoặc đơn vị trong tooltip.
+- Phân tán/bong bóng phóng vùng tập trung bằng thống kê tứ phân vị hoặc kéo từng trục riêng. Trên 25 điểm Ollama đã đối chiếu, chế độ phóng giữ 20 điểm. Phóng thủ công vào dải Y khoảng 5–10 triệu và đổi điểm xem không làm mất zoom.
+- Snapshot tải tối đa hai trang song song, kiểm schema/truncate/thứ tự và giữ giới hạn byte. Resize gộp theo frame, giữ tải renderer theo nhu cầu. Dọn khoảng 267 MiB từ dependency trùng của worktree frontend Sprint 6 và 227 ảnh QA trùng SHA-256. Giữ mã nguồn, dữ liệu và bằng chứng gốc.
+- PASS build, Prettier, 250 Vitest và 73 ca Chrome. Trong đó 22/22 biểu đồ có số liệu trên tooltip thật khi rê chuột, KPI cũng dùng được bằng bàn phím. Kiểm bố cục VI/EN ở 390 px. Chất lượng bản dịch chưa được thẩm định độc lập. Backend Sprint 8 giữ nguyên.

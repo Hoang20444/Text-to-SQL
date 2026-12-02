@@ -127,3 +127,29 @@
   font-size: 0.8rem;
   cursor: pointer;
 }
+
+.scatter-chart-zoom,
+.scatter-chart-reset {
+  margin-top: 0;
+  min-height: 2rem;
+  padding-inline: 0.65rem;
+  border-radius: 0.45rem;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.scatter-chart-zoom {
+  border: 1px solid #195ca8;
+  background: #195ca8;
+  color: #fff;
+}
+
+.scatter-chart-focus {
+  margin: 0 0 0.35rem;
+  padding: 0.55rem 0.75rem;
+  border-inline-start: 3px solid #2470bf;
+  background: #f1f6fe;
+  color: #263e57;
+  font-size: 0.8rem;
+}

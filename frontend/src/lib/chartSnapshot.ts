@@ -12,35 +12,54 @@ export async function loadChartSnapshot(
   signal?: AbortSignal,
 ): Promise<QueryResult> {
   const target = Math.min(preview.returnedRowCount, chartRowBudget);
-  if (preview.rows.length >= target) {
+  if (preview.page === 1 && preview.rows.length >= target) {
     const selected = preview.rows.slice(0, target);
     checkBytes(new TextEncoder().encode(JSON.stringify(selected)).byteLength);
     return { ...preview, rows: selected };
   }
   const rows: QueryResult["rows"] = [];
+  const encoder = new TextEncoder();
+  const header = JSON.stringify(preview.columns);
+  const pageSize = 100;
+  const lastPage = Math.ceil(target / pageSize);
   let bytes = 0;
-  for (let page = 1; rows.length < target; page++) {
-    const part = await queryApi.result(
-      queryId,
-      { page, pageSize: 100 },
-      signal,
-    );
+
+  function append(part: QueryResult, page: number) {
     if (
       part.returnedRowCount !== preview.returnedRowCount ||
-      JSON.stringify(part.columns) !== JSON.stringify(preview.columns) ||
+      part.truncated !== preview.truncated ||
+      JSON.stringify(part.columns) !== header ||
       part.page !== page ||
-      part.pageSize !== 100 ||
+      part.pageSize !== pageSize ||
       part.rows.length !==
-        Math.min(100, preview.returnedRowCount - (page - 1) * 100)
+        Math.min(pageSize, preview.returnedRowCount - (page - 1) * pageSize)
     )
       throw new ApiError(
         "CONTRACT_MISMATCH",
         "Các trang snapshot không nhất quán. Không thể vẽ biểu đồ đầy đủ.",
       );
     const selected = part.rows.slice(0, target - rows.length);
-    bytes += new TextEncoder().encode(JSON.stringify(selected)).byteLength;
+    bytes += encoder.encode(JSON.stringify(selected)).byteLength;
     checkBytes(bytes);
     rows.push(...selected);
+  }
+
+  const reuseFirstPage =
+    preview.page === 1 &&
+    preview.pageSize === pageSize &&
+    preview.rows.length === pageSize;
+  if (reuseFirstPage) append(preview, 1);
+  const fetchPage = (page: number) =>
+    queryApi.result(queryId, { page, pageSize }, signal);
+  // A fixed pair keeps continuation latency bounded without flooding the API.
+  for (let page = reuseFirstPage ? 2 : 1; page <= lastPage; page += 2) {
+    signal?.throwIfAborted();
+    const parts = await Promise.all(
+      page === lastPage
+        ? [fetchPage(page)]
+        : [fetchPage(page), fetchPage(page + 1)],
+    );
+    parts.forEach((part, offset) => append(part, page + offset));
   }
   return { ...preview, rows, page: 1 };
 }

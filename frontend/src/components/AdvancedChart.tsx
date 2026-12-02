@@ -127,6 +127,7 @@ const labels = {
     whiskerLow: "Râu dưới",
     whiskerHigh: "Râu trên",
     increment: "Thay đổi",
+    waterfallInput: "Giá trị đầu vào",
     rise: "Tăng",
     fall: "Giảm",
     baseline: "Trung vị trong kỳ",
@@ -243,6 +244,7 @@ const labels = {
     whiskerLow: "Lower whisker",
     whiskerHigh: "Upper whisker",
     increment: "Change",
+    waterfallInput: "Input value",
     rise: "Increase",
     fall: "Decrease",
     baseline: "Median for the period",
@@ -327,7 +329,7 @@ function AdvancedChartContent({
   const [showBoxSamples, setShowBoxSamples] = useState(false);
   useLayoutEffect(() => {
     const element = surface.current;
-    if (!element || (data.kind !== "calendar" && data.kind !== "box")) return;
+    if (!element || !["calendar", "box", "pareto"].includes(data.kind)) return;
     setSurfaceWidth(element.clientWidth);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) =>
@@ -378,17 +380,16 @@ function AdvancedChartContent({
       return point.label.includes(":") ? point.label : date.format(point.time);
     return date.format(point.time);
   };
+  const withUnit = (value: string) =>
+    data.unit ? `${value} ${data.unit}` : value;
   const metric = (point: AdvancedPoint, index = 0) => {
     const column = data.columns[index] ?? data.columns[0];
-    return (
-      formatValue(point.original[index], column, region) +
-      (data.unit ? ` ${data.unit}` : "")
-    );
+    return withUnit(formatValue(point.original[index], column, region));
   };
   const measureLabel =
     data.columns[0].label || data.columns[0].name || copy.value;
   const headers: Record<Model["kind"], readonly string[]> = {
-    waterfall: [copy.stepType, copy.increment, copy.cumulative],
+    waterfall: [copy.stepType, copy.waterfallInput, copy.cumulative],
     pareto: [measureLabel, copy.cumulative],
     funnel: [
       measureLabel,
@@ -447,17 +448,20 @@ function AdvancedChartContent({
             : "—",
           point.rows.map((row) => number.format(row + 1)).join(", "),
         ];
-      case "box":
+      case "box": {
         if (data.boxPrecomputed)
           return point.original.map((_, index) => metric(point, index));
+        const outliers = point.values
+          .slice(5)
+          .map((value) => number.format(value));
         return [
-          ...point.values.slice(0, 5).map((value) => number.format(value)),
-          point.values
-            .slice(5)
-            .map((value) => number.format(value))
-            .join(", ") || "—",
+          ...point.values
+            .slice(0, 5)
+            .map((value) => withUnit(number.format(value))),
+          outliers.length ? withUnit(outliers.join(", ")) : "—",
           number.format(point.rows.length),
         ];
+      }
       case "bump":
         return [metric(point), number.format(point.values[0])];
       case "candlestick":
@@ -486,9 +490,7 @@ function AdvancedChartContent({
     number: (value: number) => number.format(value),
     point: pointLabel,
     sample: (value: string | number) =>
-      [formatValue(value, data.columns[0], region), data.unit]
-        .filter(Boolean)
-        .join(" "),
+      withUnit(formatValue(value, data.columns[0], region)),
     values,
     headers: headers[data.kind],
     words: copy,

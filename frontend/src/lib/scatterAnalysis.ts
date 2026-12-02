@@ -89,3 +89,36 @@ export function fitScatter(points: readonly Point[]) {
     bounds,
   };
 }
+
+/** A rectangular Tukey interior reveals a dense cluster while the full view retains outliers. */
+export function scatterFocus(points: readonly Point[]) {
+  if (points.length < 8) return undefined;
+  const fence = (axis: Axis) => {
+    const values = points.map((point) => point[axis]).sort((a, b) => a - b);
+    const quantile = (p: number) => {
+      const position = (values.length - 1) * p;
+      const index = Math.floor(position);
+      return (
+        values[index] +
+        (values[Math.ceil(position)] - values[index]) * (position - index)
+      );
+    };
+    const low = quantile(0.25);
+    const high = quantile(0.75);
+    const spread = high - low;
+    return spread > 0
+      ? [low - 1.5 * spread, high + 1.5 * spread]
+      : [-Infinity, Infinity];
+  };
+  const [xMin, xMax] = fence("x");
+  const [yMin, yMax] = fence("y");
+  const inside = points.filter(
+    ({ x, y }) => x >= xMin && x <= xMax && y >= yMin && y <= yMax,
+  );
+  if (
+    inside.length === points.length ||
+    inside.length < Math.ceil(points.length * 0.6)
+  )
+    return undefined;
+  return inside;
+}

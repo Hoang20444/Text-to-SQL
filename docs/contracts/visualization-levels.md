@@ -36,6 +36,8 @@ Nếu SQL chủ động lọc còn Top-K quốc gia rồi tính tỷ trọng, ph
 
 Pivot dữ liệu dài chỉ sắp xếp lại các giá trị theo nhóm, bảo toàn ô trống và từ chối cặp trùng. Nếu cần tổng hợp, thực hiện phép `SUM`, `AVG`, `COUNT` hoặc tính tỷ lệ tại đúng cấp độ trong SQL. Các biểu đồ trung cấp thông báo số quan sát thiếu trường cần thiết và trạng thái snapshot bị giới hạn.
 
+**Thu phóng phân tán và bong bóng.** Dùng **Phóng vùng tập trung** khi xuất hiện hoặc kéo thanh dưới và bên phải để chỉnh từng trục. Vùng gợi ý dùng hàng rào Tukey 1,5 IQR theo từng trục, chỉ xuất hiện nếu còn ít nhất 60% quan sát trong khung và có điểm ngoài. Khi thang đo đang ở **Tự động**, vùng phóng dùng trục tuyến tính để đọc được chênh lệch trong cụm. Nhãn cho biết số điểm trong và ngoài vùng. Tọa độ, giá trị kích thước và dữ liệu nguồn giữ nguyên. **Về toàn miền** khôi phục toàn bộ quan sát. Các điểm có tọa độ trùng vẫn dùng cùng tọa độ và có nút duyệt từng dòng ở hộp chi tiết.
+
 ## Level 3
 
 | Biểu đồ | Cấu trúc dữ liệu và cách đọc |

@@ -1,6 +1,6 @@
 import type { QueryResult } from "../api/schema";
 import { describe, it, expect } from "vitest";
-import { validateChart } from "./Visualization";
+import { suggestChart, validateChart } from "./Visualization";
 import * as f from "../test/fixtures";
 describe("chart allowlist and field validation", () => {
   it("accepts a real dimension + metric", () =>
@@ -125,4 +125,45 @@ it("accepts declared mixed units on a line but refuses a mixed-unit stack", () =
       ),
     }).reason,
   ).toContain("Khai báo đơn vị");
+});
+
+it("prefers a valid semantic dimension when time does not uniquely identify observations", () => {
+  const result: QueryResult = {
+    ...f.query.result!,
+    columns: [
+      {
+        name: "identifier",
+        label: "Identifier",
+        dataType: "INTEGER",
+        semanticRole: "OTHER",
+      },
+      {
+        name: "period",
+        label: "Period",
+        dataType: "DATE",
+        semanticRole: "TIME",
+      },
+      ...f.query.result!.columns,
+    ],
+    rows: [
+      {
+        identifier: 17,
+        period: "2025-01-01",
+        region: "A",
+        total_revenue: "10",
+      },
+      {
+        identifier: 18,
+        period: "2025-01-01",
+        region: "B",
+        total_revenue: "20",
+      },
+    ],
+    returnedRowCount: 2,
+  };
+  expect(suggestChart(result)).toMatchObject({
+    type: "bar",
+    x: "region",
+    series: [{ column: "total_revenue" }],
+  });
 });

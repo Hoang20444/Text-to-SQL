@@ -94,8 +94,25 @@
 
 .chart-workbench-plot {
   min-width: 0;
-  border-top: 1px solid var(--visual-border);
-  padding-top: 17px;
+  padding: clamp(13px, 2.2vw, 25px);
+  border: 1px solid var(--visual-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px #243b5310;
+}
+
+.chart-plot-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding-block: 0 8px;
+  color: var(--visual-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-plot-limit {
+  color: #794c16;
 }
 
 .chart-workbench-plot .bi-chart-figure {
@@ -106,6 +123,10 @@
 }
 
 @media (max-width: 760px) {
+  .chart-workbench-plot {
+    padding-inline: 10px;
+  }
+
   .chart-workbench-nav {
     grid-template-columns: minmax(0, 1fr);
   }

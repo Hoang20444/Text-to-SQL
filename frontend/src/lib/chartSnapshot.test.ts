@@ -79,6 +79,45 @@ describe("complete chart snapshot", () => {
     expect(actual.rows).toHaveLength(1000);
     expect(actual.returnedRowCount).toBe(1500);
   });
+  it("fetches two pages concurrently and appends them in page order", async () => {
+    const complete = new Map<number, (part: QueryResult) => void>();
+    const fetch = vi
+      .spyOn(queryApi, "result")
+      .mockImplementation(
+        (_id, parameters) =>
+          new Promise((resolve) =>
+            complete.set(Number(parameters?.page), resolve),
+          ),
+      );
+    const pending = loadChartSnapshot("paired", result(205));
+    expect([...complete.keys()]).toEqual([1, 2]);
+    complete.get(2)!(result(205, 100, 100));
+    complete.get(1)!(result(205, 0, 100));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    complete.get(3)!(result(205, 200, 5));
+    const actual = await pending;
+    expect(actual.rows.map((row) => row.amount)).toEqual(
+      Array.from({ length: 205 }, (_, index) => String(index)),
+    );
+  });
+
+  it("reuses a complete first page and rejects mismatched truncation", async () => {
+    const pages = vi.spyOn(queryApi, "result").mockResolvedValueOnce({
+      ...result(124, 100, 24),
+      truncated: true,
+    });
+    await expect(
+      loadChartSnapshot("reused", result(124, 0, 100)),
+    ).rejects.toMatchObject({
+      code: "CONTRACT_MISMATCH",
+    });
+    expect(pages).toHaveBeenCalledExactlyOnceWith(
+      "reused",
+      { page: 2, pageSize: 100 },
+      undefined,
+    );
+  });
+
   it("preserves exact scalar and complete results without requesting pages", async () => {
     const pages = vi.spyOn(queryApi, "result");
     const initial = result(1);

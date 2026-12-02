@@ -22,3 +22,19 @@
 [Ánh xạ, đề xuất và kiểm định](../../frontend/src/lib/chartCatalogue.ts) · [Cấu hình Level 1](../../frontend/src/lib/basicChartOptions.ts) · [Phân tán và bong bóng](../../frontend/src/lib/scatterAnalysis.ts) · [Ma trận nhiệt](../../frontend/src/lib/heatmapOptions.ts) · [Histogram](../../frontend/src/lib/histogram.ts) · [Cấu hình Level 2](../../frontend/src/lib/intermediateChartOptions.ts).
 
 Đợt này thay đổi trực quan hóa phía React và bộ QA dữ liệu. Phần ứng dụng dùng Apache ECharts cho biểu đồ tương tác, Plotly.js cho histogram và waterfall, HTML cho KPI. Wren Engine (`Canner/wren-engine`) lập kế hoạch semantic SQL ở dịch vụ Python. Java tái sử dụng truy vấn catalog từ MCP Toolbox for Databases (`googleapis/mcp-toolbox`) để đọc metadata. Truy vấn thực thi qua JDBC của ứng dụng. Các bộ chuyển đổi biểu đồ là logic của đề án và dùng cột cùng các dòng trong snapshot, với nhiều phương ngữ tạo ra cùng dữ liệu đầu vào. [Kiểm toán renderer và runtime](visualization-audit.md) · [Tích hợp Wren Engine và MCP Toolbox for Databases](monthly-report.md#nguồn-tái-sử-dụng-và-phần-phát-triển-trong-đợt-này).
+
+## Đợt nâng chất lượng và hiệu năng tiếp theo
+
+| Phạm vi | Thay đổi đã kiểm |
+| --- | --- |
+| Chung cho 22 kiểu | Khung đồ thị có vùng riêng, nhãn số dòng nguồn và cảnh báo kết quả giới hạn. Bảng gốc mở từ mọi đồ thị và chỉ dựng khi người dùng mở. Gợi ý dùng cột có vai trò TIME/DIMENSION/METRIC từ snapshot và xét trùng, NULL và ngày lỗi trước khi chọn một chiều. Khi kỳ bị trùng, thử chiều semantic hợp lệ khác. |
+| Cột, đường, hình tròn, vành khuyên, diện tích, KPI | Cột bo đầu nhẹ để định hình từng nhóm. Khi rê chuột trên tỷ trọng, giữ độ đậm các lát khác để duy trì bối cảnh. Đường và diện tích dùng lại profile và option khi đầu vào vẽ giữ nguyên. KPI tiếp tục đọc giá trị gốc trong snapshot có đúng một dòng. |
+| Cột nhóm và cột chồng | Lấy khóa thời gian theo cùng instant trước khi pivot để ghép đúng các driver có định dạng offset khác nhau. Cặp giờ–nhóm lặp bị báo lỗi. Các thành phần của chồng có ranh giới nhẹ và giữ kiểm tra đơn vị, 0, NULL. |
+| Phân tán, histogram, ma trận nhiệt, bong bóng, cột–đường, bản đồ cây | Histogram đếm qua mẫu đã sắp xếp theo một lượt duyệt khoảng. Combo dài có điều hướng theo cửa sổ và giữ cả hai trục đồng bộ. Treemap từ chối snapshot bị cắt hoặc cặp nhóm lặp kể cả giá trị 0, rồi tổ chức các nút con bằng index. Phân tán, heatmap và bong bóng hưởng đường dựng và bố cục chung. |
+| Waterfall, Pareto, Box, Funnel, Bump, OHLC, Anomaly, Calendar | Waterfall nhấn mốc 0, Pareto đổi độ dài và góc nhãn theo kích thước và số nhóm. Bump lập index theo kỳ/hạng trước để tooltip lấy các chuỗi đồng hạng trực tiếp. Anomaly giữ độ đậm đường quan sát khi tương tác. Các dạng nâng cao dùng chung vùng vẽ thích ứng, bảng nguồn mở theo nhu cầu và vòng đời resize được gom theo frame. |
+
+Snapshot lấy tối đa hai trang đồng thời và ghép theo thứ tự. Ví dụ tối đa 1.000 dòng chia thành 10 trang 100 dòng, thay vì 10 lượt chờ liên tiếp thì có tối đa 5 lượt chờ theo cặp. Nếu trang đầu đã đầy đủ, client dùng lại trang đó. Đây là cơ chế mức request, không phải số đo giảm latency của warehouse. Client kiểm schema, số dòng, trạng thái truncate, số trang và giới hạn byte trước khi vẽ. Giữ các renderer tải theo nhu cầu. [ECharts về container và resize](https://echarts.apache.org/handbook/en/concepts/chart-size/).
+
+## Tooltip và vùng phóng
+
+Chrome rê chuột trên cả 22 kiểu có dữ liệu SQL. KPI hiển thị tên, giá trị và đơn vị khi rê hoặc focus. KPI của báo cáo bổ sung công thức nếu semantic model đã khai báo. Phím Escape đóng tooltip của KPI. Plotly giữ tooltip gốc cho Histogram và Waterfall. ECharts đọc giá trị trên dấu dữ liệu, hoặc đồng thời nhiều chuỗi tại kỳ đối với biểu đồ trục. Kết quả kiểm và ảnh hover lưu cùng [minh chứng](../evidence/visualization/README.md).

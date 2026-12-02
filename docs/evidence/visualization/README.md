@@ -71,6 +71,14 @@ Các ảnh được chụp từ màn **Kết quả truy vấn → Biểu đồ �
 
 Seattle dùng bốn năm quan trắc của `vega-datasets`. Script kiểm SHA-256, kiểu ngày/số và chạy SQL trên PostgreSQL với bảng nguồn `VALUES` trong transaction chỉ đọc. [CSV đã pin](https://github.com/vega/vega-datasets/blob/192178cf90a83fedccbab80c1f067c29cac6a697/data/seattle-weather.csv) · [Mã QA Seattle](weather_qa.py).
 
+## Kiểm tooltip
+
+Browser rê chuột trên cả 22 ca SQL, đọc tooltip thực do trình duyệt hiển thị và ghi giá trị vào `qa-run.json`. [KPI](tooltips/number.png) · [Histogram](tooltips/histogram.png) · [Waterfall](tooltips/waterfall.png) · [Nến OHLC và khối lượng](tooltips/candlestick.png).
+
+## Ollama với câu hỏi phức tạp
+
+[Ma trận sáu ca và cách chạy lại](ollama-complex.md) đối chiếu alias, snapshot đầy đủ và dữ liệu biểu đồ. [Pareto nhiều bảng](ollama-complex/pareto.png) · [Cột chồng nhiều chiều](ollama-complex/stacked-bar.png) · [Bong bóng đã phóng vùng tập trung](ollama-complex/bubble-focus.png).
+
 ## Nhiều chuỗi và nhiều đơn vị
 
 | Ca | Dữ liệu | Điều đã kiểm |

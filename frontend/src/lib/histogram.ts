@@ -37,10 +37,9 @@ export function buildHistogram(values: number[], requested?: number) {
     end,
     count: 0,
   }));
-  for (const value of values) {
-    const index = bins.findIndex(
-      (bin, i) => value < bin.end || i === bins.length - 1,
-    );
+  let index = 0;
+  for (const value of sorted) {
+    while (index < bins.length - 1 && value >= bins[index].end) index += 1;
     bins[index].count += 1;
   }
   return {

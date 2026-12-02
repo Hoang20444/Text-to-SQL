@@ -28,6 +28,7 @@ export type IntermediateChartError =
   | "fields"
   | "empty"
   | "partialDistribution"
+  | "partialTreemap"
   | "precision"
   | "cardinality"
   | "duplicates"
@@ -163,10 +164,13 @@ export function buildIntermediateChart(
   config: IntermediateChartConfig,
 ): IntermediatePlot | { error: IntermediateChartError } {
   if (
-    config.kind === "histogram" &&
+    (config.kind === "histogram" || config.kind === "treemap") &&
     (result.truncated || result.rows.length < result.returnedRowCount)
   )
-    return { error: "partialDistribution" };
+    return {
+      error:
+        config.kind === "treemap" ? "partialTreemap" : "partialDistribution",
+    };
   const columnsByName = new Map(
     result.columns.map((column) => [column.name, column]),
   );
@@ -386,6 +390,14 @@ export function buildIntermediateChart(
     case "treemap": {
       if (complete.some(({ values }) => Number(values[1]) < 0))
         return { error: "negative" };
+      if (
+        new Set(
+          complete.map(({ values }) =>
+            JSON.stringify([values[2] ?? null, values[0]]),
+          ),
+        ).size !== complete.length
+      )
+        return { error: "duplicates" };
       const leaves = complete
         .filter(({ values }) => Number(values[1]) > 0)
         .map((point) => ({
@@ -396,12 +408,6 @@ export function buildIntermediateChart(
         }));
       if (leaves.length === 0) return { error: "empty" };
       if (leaves.length > 48) return { error: "cardinality" };
-      if (
-        new Set(
-          leaves.map(({ group, label }) => JSON.stringify([group, label])),
-        ).size !== leaves.length
-      )
-        return { error: "duplicates" };
       return {
         kind: "treemap",
         columns,

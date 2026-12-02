@@ -91,6 +91,42 @@ describe("ScatterChart", () => {
     expect(renderer.mock.lastCall?.[0].series[0].data).toHaveLength(3);
   });
 
+  it("zooms both axes to the dense region and restores every original point", () => {
+    const clusters = Array.from({ length: 20 }, (_, i) => ({
+      x: 290000 + i * 2000,
+      y: 5000000 + i * 250000,
+      name: "Sample " + i,
+    }));
+    plot([...clusters, { x: 2000000, y: 500000000, name: "Outlier" }]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Zoom to the dense region" }),
+    );
+    const zoom = renderer.mock.lastCall?.[0];
+    expect(zoom.xAxis).toMatchObject({
+      type: "value",
+      min: 286200,
+      max: 331800,
+    });
+    expect(zoom.yAxis.min).toBeLessThan(5000000);
+    expect(zoom.yAxis.max).toBeLessThan(11000000);
+    expect(
+      zoom.series[0].data.map(({ value }: { value: number[] }) => value),
+    ).toEqual(clusters.map(({ x, y }) => [x, y]));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Dense region retains 20 / 21",
+    );
+    expect(zoom.dataZoom).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "slider", xAxisIndex: 0 }),
+        expect.objectContaining({ type: "slider", yAxisIndex: 0 }),
+      ]),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset to full range" }),
+    );
+    expect(renderer.mock.lastCall?.[0].series[0].data).toHaveLength(21);
+  });
+
   it("uses log scales for compressed positive data and preserves values when switching to linear", () => {
     plot(
       [1, 2, 3, 4, 5, 6, 8, 120].map((x) => ({ x, y: 2 * x, name: String(x) })),

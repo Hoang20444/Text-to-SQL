@@ -116,6 +116,17 @@ export function buildAdvancedECharts(
   } = {},
 ): { option: EChartsOption; minHeight: number } {
   const points = data.points;
+  const rankPeers = new Map<number, Map<number, AdvancedPoint[]>>();
+  if (data.kind === "bump") {
+    for (const point of points) {
+      const ranks =
+        rankPeers.get(point.time!) ?? new Map<number, AdvancedPoint[]>();
+      const peers = ranks.get(point.values[0]) ?? [];
+      peers.push(point);
+      ranks.set(point.values[0], peers);
+      rankPeers.set(point.time!, ranks);
+    }
+  }
   const category = points.map(format.point);
   const xAxis = {
     type: "category" as const,
@@ -160,13 +171,9 @@ export function buildAdvancedECharts(
       ].join("\n");
     }
     const tied =
-      data.kind === "bump"
-        ? points.filter(
-            (candidate) =>
-              candidate.time === point.time &&
-              candidate.values[0] === point.values[0],
-          )
-        : [];
+      point.time === undefined
+        ? []
+        : (rankPeers.get(point.time)?.get(point.values[0]) ?? []);
     if (tied.length > 1)
       return tied
         .map((candidate) => tooltipText(candidate, format))
@@ -174,14 +181,15 @@ export function buildAdvancedECharts(
     const summary = tooltipText(point, format);
     if (data.kind !== "anomaly") return summary;
     const median = data.baseline!;
+    const unit = data.unit ? ` ${plain(data.unit)}` : "";
     const lines = [
       summary,
-      `${format.words.baseline}  ${format.number(median)}`,
+      `${format.words.baseline}  ${format.number(median)}${unit}`,
     ];
     if (data.threshold !== undefined) {
       const low = format.number(median - data.threshold);
       const high = format.number(median + data.threshold);
-      lines.push(`${format.words.thresholdBand}  ${low}–${high}`);
+      lines.push(`${format.words.thresholdBand}  ${low}–${high}${unit}`);
     }
     return lines.join("\n");
   };
@@ -295,7 +303,11 @@ export function buildAdvancedECharts(
       tooltip,
       xAxis: {
         ...xAxis,
-        axisLabel: { ...xAxis.axisLabel, width: 74, rotate: 32, interval: 0 },
+        axisLabel: {
+          ...xAxis.axisLabel,
+          width: settings.compact ? 60 : canZoom ? 82 : 112,
+          rotate: settings.compact || canZoom ? 30 : 0,
+        },
       },
       yAxis: [
         { ...yAxis, min: 0 },
@@ -305,6 +317,7 @@ export function buildAdvancedECharts(
           min: 0,
           max: 100,
           interval: 20,
+          position: "right",
           splitLine: { show: false },
           axisLabel: {
             formatter: (value: number) => percent.format(value / 100),
@@ -314,8 +327,8 @@ export function buildAdvancedECharts(
       grid: {
         left: 65,
         right: 45,
-        bottom: canZoom ? 79 : 52,
-        top: 36,
+        bottom: canZoom ? 72 : settings.compact ? 49 : 31,
+        top: 40,
         containLabel: true,
       },
       dataZoom: canZoom ? zoom([0]) : undefined,
@@ -500,6 +513,12 @@ export function buildAdvancedECharts(
           );
     const rankValues = points.map((point) => point.values[0]);
     const lastRank = Math.max(...rankValues);
+    const seriesByGroup = new Map<string, ReturnType<typeof mark>[]>();
+    points.forEach((point, index) => {
+      const series = seriesByGroup.get(point.series!) ?? [];
+      series.push(mark(point, index));
+      seriesByGroup.set(point.series!, series);
+    });
     return result(
       {
         tooltip,
@@ -532,9 +551,8 @@ export function buildAdvancedECharts(
           symbol: "circle",
           symbolSize: 8,
           clip: false,
-          data: points.flatMap((point, pointIndex) =>
-            point.series === group ? [mark(point, pointIndex)] : [],
-          ),
+          data: seriesByGroup.get(group),
+          emphasis: { focus: "none" },
           lineStyle: { width: 3, color: palette[index % palette.length] },
           itemStyle: {
             color: palette[index % palette.length],
@@ -695,6 +713,7 @@ export function buildAdvancedECharts(
           symbol: "circle",
           symbolSize: 5,
           itemStyle: { color: blue },
+          emphasis: { focus: "none" },
           lineStyle: { width: 2.5 },
           markArea: bounds
             ? {
@@ -932,7 +951,8 @@ export function buildWaterfall(data: AdvancedChartData, format: Formatters) {
       yaxis: {
         automargin: true,
         gridcolor: gridColor,
-        zerolinecolor: "#8da3c0",
+        zerolinecolor: "#748aa7",
+        zerolinewidth: 1.2,
         title: { text: html(data.unit) },
       },
     },

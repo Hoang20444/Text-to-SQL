@@ -1,5 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RuntimeChart } from "./RuntimeChart";
+import { KpiTooltip } from "./KpiTooltip";
 import {
   buildBasicChartOptions,
   chartColors as colors,
@@ -189,43 +197,59 @@ export function suggestChart(result: QueryResult): ChartSpec {
       column.semanticRole !== "DIMENSION" &&
       column.semanticRole !== "TIME",
   );
-  const axis =
-    result.columns.find(
-      (column) =>
-        column.semanticRole === "TIME" ||
-        ["DATE", "TIMESTAMP"].includes(column.dataType),
-    ) ||
-    result.columns.find(
-      (column) =>
-        !numericTypes.includes(column.dataType) ||
-        column.semanticRole === "DIMENSION",
-    );
-  if (!axis || !measures.length || !result.rows.length)
-    return { type: "table", title: "Kết quả truy vấn", series: [] };
-  const compatible = measures[0].unit?.trim()
-    ? measures
-        .filter((column) => column.unit?.trim() === measures[0].unit?.trim())
-        .slice(0, 4)
-    : measures.slice(0, 1);
-  const time =
-    axis.semanticRole === "TIME" ||
-    ["DATE", "TIMESTAMP"].includes(axis.dataType);
-  const candidate = {
-    type: time ? "line" : compatible.length > 1 ? "grouped-bar" : "bar",
-    title: "Kết quả phân tích",
-    x: axis.name,
-    series: compatible.map((column) => ({
+  const axes = result.columns.filter(
+    (column) =>
+      column.semanticRole === "TIME" ||
+      ["DATE", "TIMESTAMP"].includes(column.dataType) ||
+      column.semanticRole === "DIMENSION" ||
+      (!numericTypes.includes(column.dataType) &&
+        column.semanticRole !== "METRIC"),
+  );
+  const isTime = (column: (typeof axes)[number]) =>
+    column.semanticRole === "TIME" ||
+    ["DATE", "TIMESTAMP"].includes(column.dataType);
+  const priority = (column: (typeof axes)[number]) =>
+    isTime(column) ? 0 : column.semanticRole === "DIMENSION" ? 1 : 2;
+  axes.sort((left, right) => priority(left) - priority(right));
+  if (result.rows.length && measures.length) {
+    const metric =
+      measures.find((column) => column.semanticRole === "METRIC") ??
+      measures[0];
+    const unit = metric.unit?.trim();
+    const compatible = unit
+      ? [
+          metric,
+          ...measures.filter(
+            (column) => column !== metric && column.unit?.trim() === unit,
+          ),
+        ].slice(0, 4)
+      : [metric];
+    const series = compatible.map((column) => ({
       column: column.name,
       label: column.label || column.name,
-    })),
-  };
-  const verified = validateChart(candidate, result);
-  return time && verified.reason
-    ? validateChart(
-        { ...candidate, type: compatible.length > 1 ? "grouped-bar" : "bar" },
+    }));
+    for (const axis of axes) {
+      const time = isTime(axis);
+      const profile = profileChartColumn(
+        result.rows,
+        axis.name,
+        time ? "time" : "category",
+      );
+      if (profile.invalid || profile.missing || profile.repeated) continue;
+      const type =
+        time && result.rows.length > 1
+          ? "line"
+          : compatible.length > 1
+            ? "grouped-bar"
+            : "bar";
+      const verified = validateChart(
+        { type, title: "Kết quả phân tích", x: axis.name, series },
         result,
-      ).spec
-    : verified.spec;
+      );
+      if (!verified.reason) return verified.spec;
+    }
+  }
+  return { type: "table", title: "Kết quả truy vấn", series: [] };
 }
 export function plotRows(result: QueryResult, spec: ChartSpec) {
   const rows = [...result.rows];
@@ -387,10 +411,13 @@ const chartCopy = {
 
 export function useChartCopy() {
   const { locale, t } = useLocale();
-  return (label: string) =>
-    locale === "en" && Object.hasOwn(chartCopy, label)
-      ? chartCopy[label as keyof typeof chartCopy]
-      : t(label);
+  return useCallback(
+    (label: string) =>
+      locale === "en" && Object.hasOwn(chartCopy, label)
+        ? chartCopy[label as keyof typeof chartCopy]
+        : t(label),
+    [locale, t],
+  );
 }
 
 const chartLabels: Record<ChartType, string> = {
@@ -491,22 +518,41 @@ function ChartPlot({
           : 360
       : Math.max(150, data.length * (spec.series.length > 1 ? 55 : 35) + 58);
   const seriesList = width < 500 && !shares && spec.series.length > 1;
-  const option = buildBasicChartOptions({
-    points: data,
-    allPoints,
-    spec,
-    columns: result.columns,
-    region: numberLocale,
-    width,
-    compact,
-    verticalGroup: columnLayout,
-    stackedArea: stackArea,
-    visibleUnit: chosenUnit,
-    seriesList,
-    daily: timeBucket === "day",
-    period: calendarRange,
-    copy,
-  });
+  const option = useMemo(
+    () =>
+      buildBasicChartOptions({
+        points: data,
+        allPoints,
+        spec,
+        columns: result.columns,
+        region: numberLocale,
+        width,
+        compact,
+        verticalGroup: columnLayout,
+        stackedArea: stackArea,
+        visibleUnit: chosenUnit,
+        seriesList,
+        daily: timeBucket === "day",
+        period: calendarRange,
+        copy,
+      }),
+    [
+      data,
+      allPoints,
+      spec,
+      result.columns,
+      numberLocale,
+      width,
+      compact,
+      columnLayout,
+      stackArea,
+      chosenUnit,
+      seriesList,
+      timeBucket,
+      calendarRange,
+      copy,
+    ],
+  );
   const measure = result.columns.find(
     (column) => column.name === spec.series[0]?.column,
   );
@@ -627,11 +673,14 @@ export function Visualization({
   const numberLocale = navigator.language || "vi-VN";
   const inspectorId = useId();
   const previewId = useId();
-  const inferred = suggestChart(result);
-  const original =
-    input == null
-      ? { spec: inferred }
-      : validateChart(input, result, sameMeasure);
+  const inferred = useMemo(() => suggestChart(result), [result]);
+  const original = useMemo(
+    () =>
+      input == null
+        ? { spec: inferred }
+        : validateChart(input, result, sameMeasure),
+    [input, inferred, result, sameMeasure],
+  );
   const [selection, setSelection] = useState<ChartSpec>(() => {
     if (hideModes) return original.spec;
     if (scalarColumn(result)) return inferred;
@@ -671,7 +720,10 @@ export function Visualization({
       document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
-  const validated = validateChart(selection, result, sameMeasure);
+  const validated = useMemo(
+    () => validateChart(selection, result, sameMeasure),
+    [selection, result, sameMeasure],
+  );
   const spec = validated.spec;
   const isBar = ["bar", "grouped-bar", "column", "stacked-bar"].includes(
     spec.type,
@@ -705,7 +757,10 @@ export function Visualization({
       validateChart({ ...selection, type }, result, sameMeasure).spec.type ===
         type,
   );
-  const points = chartPoints(result, spec, plotRows(result, spec));
+  const points = useMemo(
+    () => chartPoints(result, spec, plotRows(result, spec)),
+    [result, spec],
+  );
   const useRanking =
     isBar &&
     ranked &&
@@ -714,12 +769,18 @@ export function Visualization({
     x?.semanticRole !== "TIME" &&
     !["DATE", "TIMESTAMP"].includes(x?.dataType ?? "");
   const shareChart = spec.type === "pie" || spec.type === "donut";
-  const allPoints = useRanking || shareChart ? rankChartPoints(points) : points;
+  const allPoints = useMemo(
+    () => (useRanking || shareChart ? rankChartPoints(points) : points),
+    [useRanking, shareChart, points],
+  );
   const pageSize = width < 420 ? 6 : compact ? 8 : 12;
   const lastPage = Math.max(0, Math.ceil(points.length / pageSize) - 1);
   const visiblePage = isBar ? Math.min(page, lastPage) : 0;
   const start = visiblePage * pageSize;
-  const data = isBar ? allPoints.slice(start, start + pageSize) : allPoints;
+  const data = useMemo(
+    () => (isBar ? allPoints.slice(start, start + pageSize) : allPoints),
+    [allPoints, isBar, start, pageSize],
+  );
   const chooseType = (type: ChartType) => {
     setPage(0);
     setSelection({ ...selection, type });
@@ -785,7 +846,11 @@ export function Visualization({
         pixelRatio: 2,
         preferredFontFormat: "woff2",
         filter: (item) =>
-          !(item instanceof HTMLElement && item.tagName === "BUTTON"),
+          !(
+            item instanceof HTMLElement &&
+            (item.tagName === "BUTTON" ||
+              item.getAttribute("role") === "tooltip")
+          ),
       });
       const download = document.createElement("a");
       download.href = image;
@@ -974,7 +1039,17 @@ export function Visualization({
               );
               const value = result.rows[0]?.[series.column];
               return (
-                <div className="number-chart bi-chart-kpi" key={series.column}>
+                <KpiTooltip
+                  key={series.column}
+                  className="number-chart bi-chart-kpi"
+                  label={series.label}
+                  value={
+                    value == null
+                      ? copy("Chưa có số liệu")
+                      : formatValue(value, column, numberLocale)
+                  }
+                  unit={column?.unit}
+                >
                   <div>
                     <small>{series.label}</small>
                     <strong
@@ -994,7 +1069,7 @@ export function Visualization({
                     text={String(value ?? "NULL")}
                     label={copy("Sao chép giá trị gốc")}
                   />
-                </div>
+                </KpiTooltip>
               );
             })}
           </div>

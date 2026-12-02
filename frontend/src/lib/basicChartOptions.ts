@@ -129,7 +129,8 @@ export function buildBasicChartOptions({
       };
     });
   const points = projectPoints(pagePoints);
-  const allPoints = projectPoints(sourcePoints);
+  const allPoints =
+    pagePoints === sourcePoints ? points : projectPoints(sourcePoints);
   const measures = spec.series.map(({ column }) =>
     columns.find((entry) => entry.name === column),
   );
@@ -353,7 +354,8 @@ export function buildBasicChartOptions({
             fontWeight: 680,
             formatter: "{d}%",
           },
-          emphasis: { scaleSize: 6, focus: "self" },
+          emphasis: { scaleSize: 4, focus: "none" },
+          avoidLabelOverlap: true,
           data: points.map((point, index) => ({
             name: point.category,
             value: point.series[0] ?? undefined,
@@ -478,7 +480,11 @@ export function buildBasicChartOptions({
         formatter: (point) =>
           typeof point.value === "number" ? tickNumber.format(point.value) : "",
       },
-      itemStyle: { borderRadius: stack ? 0 : 2 },
+      itemStyle: {
+        borderRadius: stack ? 0 : 3,
+        borderWidth: stack ? 0.8 : 0,
+        borderColor: "#fff",
+      },
       emphasis: { focus: "none" },
     }));
   }

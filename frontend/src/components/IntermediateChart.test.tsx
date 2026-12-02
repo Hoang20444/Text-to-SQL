@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Column, QueryResult } from "../api/schema";
 import { LocaleProvider } from "../app/providers";
+import { makeEntries, messages } from "../lib/intermediateChartOptions";
 import { buildIntermediateChart } from "../lib/intermediateCharts";
 import { IntermediateChart } from "./IntermediateChart";
 
@@ -165,6 +166,46 @@ describe("analysis chart transformations", () => {
     expect(
       buildIntermediateChart(source, { ...config, secondary: "quantity" }),
     ).toMatchObject({ sharedAxis: true });
+  });
+
+  it("blocks treemap shares from incomplete results and detects repeated zero contributions", () => {
+    const source = result([
+      { name: "Chair", region: "North", sales: "0" },
+      { name: "Chair", region: "North", sales: "7" },
+    ]);
+    const config = {
+      kind: "treemap",
+      x: "name",
+      y: "sales",
+      secondary: "region",
+    } as const;
+    expect(
+      buildIntermediateChart({ ...source, truncated: true }, config),
+    ).toEqual({ error: "partialTreemap" });
+    expect(buildIntermediateChart(source, config)).toEqual({
+      error: "duplicates",
+    });
+  });
+
+  it("keeps wall timestamps and formats zoned hover times in the UTC axis coordinate", () => {
+    const source = result([
+      { day: "2026-01-03 14:30:00", sales: "5", rate: "20" },
+      { day: "2026-01-03T14:30:00+02:00", sales: "3", rate: "18" },
+    ]);
+    source.columns = source.columns.map((column) =>
+      column.name === "day" ? { ...column, dataType: "TIMESTAMP" } : column,
+    );
+    const output = buildIntermediateChart(source, {
+      kind: "combo",
+      x: "day",
+      y: "sales",
+      secondary: "rate",
+    });
+    if ("error" in output || output.kind !== "combo")
+      throw new Error("Expected timestamp combo chart");
+    const entries = makeEntries(output, "en-GB", messages.en);
+    expect(entries[0].values[0][1]).toMatch(/12:30:00.*UTC/);
+    expect(entries[1].values[0][1]).toBe("2026-01-03 14:30:00");
   });
 
   it("keeps same-named treemap leaves independent in different parent groups", () => {

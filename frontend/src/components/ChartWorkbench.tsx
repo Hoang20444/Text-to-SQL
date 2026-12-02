@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { BarChart3, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { ChartSchema, type ChartSpec, type QueryResult } from "../api/schema";
 import { useLocale } from "../app/providers";
@@ -14,11 +14,13 @@ import {
   catalogueKinds,
   chartTitle,
   eligibleColumns,
+  inferLongChartFields,
   isCatalogueKind,
   measureSlots,
   multiSeriesLimit,
   supportsMultiAxis,
   pivotCategory,
+  requestedChartFields,
   requestedChartKind,
   type CatalogueKind,
   type FieldMapping,
@@ -79,6 +81,8 @@ const words = {
     "Check each stage definition in SQL before confirming. The result can establish counts and order only.",
   ],
   inspect: ["Xem dữ liệu truy vấn", "View query data"],
+  rows: ["dòng nguồn", "source rows"],
+  limited: ["Kết quả có giới hạn dòng", "Result has a row limit"],
   by: ["theo", "by"],
   basic: ["Level 1 · Cơ bản", "Level 1 · Basic"],
   intermediate: ["Level 2 · Phân tích", "Level 2 · Intermediate"],
@@ -106,8 +110,12 @@ function initial(
   kind: CatalogueKind,
   result: QueryResult,
   hint?: ChartSpec,
+  question?: string,
 ): FieldMapping {
-  const fields: FieldMapping = {};
+  const fields: FieldMapping =
+    !hint && ["stacked-bar", "grouped-bar", "bump"].includes(kind)
+      ? inferLongChartFields(result)
+      : {};
   for (const [index, slot] of measureSlots.entries()) {
     const column = hint?.series[index]?.column;
     if (column) fields[slot] = column;
@@ -116,8 +124,10 @@ function initial(
     if (kind === "histogram") fields.value ??= hint.x;
     else fields.x = hint.x;
   }
-  fields.group = hint?.group;
-  fields.order = hint?.order;
+  if (hint?.group) fields.group = hint.group;
+  if (hint?.order) fields.order = hint.order;
+  if (question)
+    Object.assign(fields, requestedChartFields(question, kind, result.columns));
   const definition = chartCatalogue[kind];
   const used = new Set<string>();
   for (const { field, columns, ...input } of definition.inputs) {
@@ -154,10 +164,20 @@ function initial(
                 column.name.toLowerCase() === input.label[1].toLowerCase(),
             )
           : undefined;
+    const preferred =
+      columns === "number"
+        ? inferred.filter((column) => column.semanticRole === "METRIC")
+        : columns === "dimension"
+          ? inferred.filter((column) => column.semanticRole === "DIMENSION")
+          : inferred;
     const match =
       named ||
-      (!("optional" in input) && field !== "order" && inferred.length === 1
-        ? inferred[0]
+      (!("optional" in input) && field !== "order"
+        ? preferred.length === 1
+          ? preferred[0]
+          : inferred.length === 1
+            ? inferred[0]
+            : undefined
         : undefined);
     if (match) {
       fields[field] = match.name;
@@ -181,7 +201,7 @@ export function ChartWorkbench({
   const language = locale === "en" ? "en" : "vi";
   const l = language === "en" ? 1 : 0;
   const label = (key: keyof typeof words) => words[key][l];
-  const candidate = ChartSchema.safeParse(spec);
+  const candidate = useMemo(() => ChartSchema.safeParse(spec), [spec]);
   const hint = candidate.success ? candidate.data : undefined;
   const requested = question ? requestedChartKind(question) : undefined;
   const recommended = isCatalogueKind(hint?.type) ? hint.type : undefined;
@@ -198,6 +218,7 @@ export function ChartWorkbench({
   const [kind, setKind] = useState<CatalogueKind>(suggested ?? "column");
   const [editFields, setEditFields] = useState(false);
   const [summaryBox, setSummaryBox] = useState(false);
+  const [openData, setOpenData] = useState(false);
   const [verifiedCohort, setVerifiedCohort] = useState<string>();
   const [binsInput, setBinsInput] = useState(hint?.bins?.toString() ?? "");
   const bins = binsInput === "" ? undefined : Number(binsInput);
@@ -212,16 +233,20 @@ export function ChartWorkbench({
   const [mappings, update] = useState<
     Partial<Record<CatalogueKind, FieldMapping>>
   >({});
-  const fields =
-    mappings[kind] ??
-    initial(
-      kind,
-      result,
-      suggested === kind &&
-        (kind === recommended || (kind === "column" && hint?.type === "bar"))
-        ? hint
-        : undefined,
-    );
+  const initialFields = useMemo(
+    () =>
+      initial(
+        kind,
+        result,
+        suggested === kind &&
+          (kind === recommended || (kind === "column" && hint?.type === "bar"))
+          ? hint
+          : undefined,
+        requested === kind ? question : undefined,
+      ),
+    [kind, result, suggested, recommended, hint, requested, question],
+  );
+  const fields = mappings[kind] ?? initialFields;
   const supportsPivot =
     kind === "line" ||
     kind === "grouped-bar" ||
@@ -576,7 +601,19 @@ export function ChartWorkbench({
             </Notice>
           ) : (
             !needsCohort && (
-              <div className="chart-workbench-plot">
+              <section className="chart-workbench-plot" aria-label={chartName}>
+                <div className="chart-plot-context">
+                  <span>
+                    {new Intl.NumberFormat(navigator.language).format(
+                      result.rows.length,
+                    )}{" "}
+                    {label("rows")}
+                  </span>
+                  {(result.truncated ||
+                    result.rows.length < result.returnedRowCount) && (
+                    <span className="chart-plot-limit">{label("limited")}</span>
+                  )}
+                </div>
                 <MappedChart
                   result={result}
                   kind={kind}
@@ -591,19 +628,16 @@ export function ChartWorkbench({
                   }}
                   translate={translate}
                 />
-              </div>
+              </section>
             )
           )}
-          {(requiresMapping ||
-            needsCohort ||
-            chartCatalogue[kind].level === 1 ||
-            kind === "grouped-bar" ||
-            kind === "stacked-bar") && (
-            <details className="chart-workbench-data">
-              <summary>{label("inspect")}</summary>
-              <SnapshotTable result={result} />
-            </details>
-          )}
+          <details
+            className="chart-workbench-data"
+            onToggle={(event) => setOpenData(event.currentTarget.open)}
+          >
+            <summary>{label("inspect")}</summary>
+            {openData && <SnapshotTable result={result} />}
+          </details>
         </>
       ) : (
         <Visualization

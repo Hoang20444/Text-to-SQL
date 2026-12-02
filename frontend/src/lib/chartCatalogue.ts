@@ -1,4 +1,5 @@
 import type { Column, QueryResult } from "../api/schema";
+import { parseChartTime } from "./chartPoints";
 
 export type ChartField =
   | "x"
@@ -298,6 +299,48 @@ export function chartTitle(kind: CatalogueKind, language: "vi" | "en") {
   return chartCatalogue[kind].title[language === "en" ? 1 : 0];
 }
 
+/** Resolve long trend data only when the result offers one valid role at each step. */
+export function inferLongChartFields(result: QueryResult): FieldMapping {
+  if (!result.rows.length || !previewableResult(result)) return {};
+  const periods = result.columns.filter((column) => {
+    if (
+      ["DATE", "TIMESTAMP"].includes(column.dataType) ||
+      column.semanticRole === "TIME"
+    )
+      return result.rows.every(
+        (row) => parseChartTime(row[column.name]) !== null,
+      );
+    return (
+      /^(?:period|year|calendar_year)$/i.test(column.name) &&
+      result.rows.every((row) =>
+        /^(?:1|2)[0-9]{3}$/.test(String(row[column.name])),
+      )
+    );
+  });
+  if (periods.length !== 1) return {};
+  const x = periods[0].name;
+  const groups = result.columns.filter(
+    (column) =>
+      column.name !== x &&
+      (column.semanticRole === "DIMENSION" || column.dataType === "STRING") &&
+      result.rows.every(
+        (row) => row[column.name] != null && String(row[column.name]).trim(),
+      ),
+  );
+  const measures = eligibleColumns(result.columns, "number").filter(
+    (column) =>
+      column.name !== x &&
+      column.name !== groups[0]?.name &&
+      column.semanticRole !== "DIMENSION" &&
+      column.semanticRole !== "TIME",
+  );
+  if (groups.length !== 1 || measures.length !== 1) return {};
+  const group = groups[0].name;
+  const value = measures[0].name;
+  if (!pivotCategory(result, x, group, value)) return {};
+  return { x, group, value };
+}
+
 export function previewableResult(result: QueryResult) {
   return !result.truncated && result.rows.length === result.returnedRowCount;
 }
@@ -313,19 +356,28 @@ export function pivotCategory(
   const dimension = result.columns.find((column) => column.name === x);
   if (!source || !dimension || !previewableResult(result)) return null;
   const levels = new Map<string, { column: string; label: string }>();
-  const entities = new Map<unknown, QueryResult["rows"][number]>();
+  const entities = new Map<string | number, QueryResult["rows"][number]>();
+  const timed =
+    dimension.semanticRole === "TIME" ||
+    dimension.dataType === "DATE" ||
+    dimension.dataType === "TIMESTAMP";
   for (const row of result.rows) {
-    if (row[x] == null || row[group] == null) return null;
-    const label = String(row[group]);
+    const rawCategory = row[x];
+    const rawGroup = row[group];
+    if (rawCategory == null || rawGroup == null || !String(rawGroup).trim())
+      return null;
+    const category = timed ? parseChartTime(rawCategory) : String(rawCategory);
+    if (category === null || category === "") return null;
+    const label = String(rawGroup);
     if (!levels.has(label)) {
       if (levels.size >= limit) return null;
       levels.set(label, { column: `__chart_value_${levels.size}`, label });
     }
     const measure = levels.get(label)!;
-    const entry = entities.get(row[x]) ?? { __chart_category: row[x] };
+    const entry = entities.get(category) ?? { __chart_category: rawCategory };
     if (Object.hasOwn(entry, measure.column)) return null;
     entry[measure.column] = row[value];
-    entities.set(row[x], entry);
+    entities.set(category, entry);
   }
   if (levels.size < 2) return null;
   const series = [...levels.values()];
@@ -359,10 +411,17 @@ const chartPhrases: Record<CatalogueKind, string[]> = {
   "grouped-bar": [
     "cot nhom",
     "cot theo nhom",
+    "bieu do cot theo nhom",
+    "bieu do cot nhom",
     "grouped bar",
     "grouped columns",
   ],
-  "stacked-bar": ["cot chong", "stacked bar", "stacked columns"],
+  "stacked-bar": [
+    "bieu do cot chong",
+    "cot chong",
+    "stacked bar",
+    "stacked columns",
+  ],
   scatter: ["bieu do phan tan", "scatter", "scatterplot"],
   histogram: ["histogram", "phan phoi tan suat", "phan bo tan suat"],
   heatmap: ["ma tran nhiet", "ban do nhiet", "heatmap"],
@@ -389,11 +448,102 @@ function normalizeChartPhrase(value: string) {
     .trim();
 }
 
+function currentQuestion(question: string) {
+  return question.split(/(?:^|\r?\n)Follow-up question:\s*/i).at(-1) ?? "";
+}
+
+function withoutQuotedText(question: string, keepIdentifiers = false) {
+  return question.replace(
+    /(^|[^\p{L}\p{N}_])('(?:[^']|'')*'|"(?:[^"]|"")*"|\x60(?:[^\x60]|\x60\x60)*\x60|‘[^’]*’|“[^”]*”)/gu,
+    (_, prefix: string, quoted: string) => {
+      const identifier = quoted.slice(1, -1);
+      return keepIdentifiers &&
+        /^[\x60"]/.test(quoted) &&
+        /^[\p{L}_][\p{L}\p{N}_]*$/u.test(identifier)
+        ? prefix + identifier
+        : prefix + " ";
+    },
+  );
+}
+
+type RolePattern = readonly [field: ChartField, before: string, after?: string];
+
+const pointRoles: readonly RolePattern[] = [
+  ["x", "", String.raw`\s+(?:tr[uụ]c x|on the x axis)`],
+  ["value", "", String.raw`\s+(?:tr[uụ]c y|on the y axis)`],
+  [
+    "second",
+    String.raw`(?:[đd][ộo] l[ớo]n theo|k[ií]ch th[ưu][ớo]c theo|size by)\s+`,
+  ],
+  ["label", String.raw`(?:nh[ãa]n|label by)\s+`],
+];
+
+const comboRoles: readonly RolePattern[] = [
+  ["value", String.raw`(?:c[ộo]t|bars? for)\s+`],
+  ["second", String.raw`(?:[đd][ưu][ờo]ng|line for)\s+`],
+];
+
+const additionalRoles: readonly RolePattern[] = [
+  [
+    "group",
+    String.raw`(?:ph[âa]n nh[óo]m theo|m[àa]u theo|nh[óo]m chu[ỗo]i theo|colou?r by|(?:group )?series by)\s+`,
+  ],
+  [
+    "volume",
+    String.raw`(?:kh[ốo]i l[ưu][ợo]ng theo|c[ộo]t kh[ốo]i l[ưu][ợo]ng|volume (?:column|by))[\s:]+`,
+  ],
+  [
+    "rank",
+    String.raw`(?:h[ạa]ng [đd][ãa] t[ií]nh|c[ộo]t h[ạa]ng|precomputed rank(?: column)?)[\s:]+`,
+  ],
+];
+
+/** Apply only explicit role assignments to actual output aliases. */
+export function requestedChartFields(
+  question: string,
+  kind: CatalogueKind,
+  columns: Column[],
+): FieldMapping {
+  const source = withoutQuotedText(
+    currentQuestion(question).normalize("NFC"),
+    true,
+  ).toLowerCase();
+  const alias = String.raw`([\p{L}_][\p{L}\p{N}_]*)`;
+  const roles = [
+    ...additionalRoles,
+    ...(kind === "combo" ? comboRoles : []),
+    ...(["bubble", "scatter"].includes(kind) ? pointRoles : []),
+  ];
+  const mapping: FieldMapping = {};
+  for (const [field, before, after = ""] of roles) {
+    const input = chartCatalogue[kind].inputs.find(
+      (item) => item.field === field,
+    );
+    if (!input) continue;
+    const rule = new RegExp(
+      String.raw`(?<![\p{L}\p{N}_])` +
+        before +
+        alias +
+        after +
+        String.raw`(?![\p{L}\p{N}_])`,
+      "gu",
+    );
+    const aliases = new Set(
+      [...source.matchAll(rule)].map((match) => match[1]),
+    );
+    const matches = eligibleColumns(columns, input.columns).filter((column) =>
+      aliases.has(column.name.normalize("NFC").toLowerCase()),
+    );
+    if (matches.length === 1) mapping[field] = matches[0].name;
+  }
+  return mapping;
+}
+
 /** An explicit display request controls presentation. It does not affect SQL or validation. */
 export function requestedChartKind(
   question: string,
 ): CatalogueKind | undefined {
-  const source = ` ${normalizeChartPhrase(question)} `;
+  const source = ` ${normalizeChartPhrase(withoutQuotedText(currentQuestion(question)))} `;
   const matches = catalogueKinds.flatMap((kind) =>
     chartPhrases[kind]
       .filter((phrase) => source.includes(` ${phrase} `))

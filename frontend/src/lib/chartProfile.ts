@@ -12,16 +12,40 @@ export function plotNumber(value: Cell | undefined): number | null {
     return null;
   }
   const number = Number(value);
-  return Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER
+  return Number.isFinite(number) &&
+    Math.abs(number) <= Number.MAX_SAFE_INTEGER &&
+    !(
+      number === 0 &&
+      typeof value === "string" &&
+      /[1-9]/.test(value.trim().split(/[eE]/)[0])
+    )
     ? number
     : null;
 }
 
-export function profileChartColumn(
-  rows: Rows,
-  field: string,
-  role: "measure" | "category" | "time",
-) {
+type Role = "measure" | "category" | "time";
+type Profile = ReturnType<typeof scanColumn>;
+const snapshots = new WeakMap<Rows, Map<string, Map<Role, Profile>>>();
+
+export function profileChartColumn(rows: Rows, field: string, role: Role) {
+  let byColumn = snapshots.get(rows);
+  if (!byColumn) {
+    byColumn = new Map();
+    snapshots.set(rows, byColumn);
+  }
+  let byRole = byColumn.get(field);
+  if (!byRole) {
+    byRole = new Map();
+    byColumn.set(field, byRole);
+  }
+  const previous = byRole.get(role);
+  if (previous) return previous;
+  const profile = scanColumn(rows, field, role);
+  byRole.set(role, profile);
+  return profile;
+}
+
+function scanColumn(rows: Rows, field: string, role: Role) {
   const keys = new Set<number | string>();
   let missing = 0;
   let invalid = 0;

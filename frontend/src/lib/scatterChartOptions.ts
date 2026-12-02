@@ -64,6 +64,8 @@ export function makeScatterOption({
   logX,
   logY,
   trend,
+  focus,
+  bubbleDiameter = maxBubbleDiameter,
 }: {
   plot: ScatterPlot;
   entries: Entry[];
@@ -74,14 +76,20 @@ export function makeScatterOption({
   logX: boolean;
   logY: boolean;
   trend: boolean;
+  focus?: ScatterPlot["points"];
+  bubbleDiameter?: number;
 }): EChartsOption {
   const groups = scatterGroups(plot, words.missing);
   const bubble = plot.kind === "bubble";
   const largest = Math.max(...plot.points.map((point) => point.size ?? 0));
-  const plotSize = plot.points.length;
+  const visiblePoints = focus ?? plot.points;
+  const visibleIndices = new Set(visiblePoints.map(({ index }) => index));
+  const plotSize = visiblePoints.length;
   const opacity = Math.max(0.34, Math.min(0.82, 7 / Math.sqrt(plotSize)));
-  const showZoom =
-    plotSize > 20 && new Set(plot.points.map(({ x }) => x)).size > 1;
+  const xZoom =
+    plotSize >= 8 && new Set(visiblePoints.map(({ x }) => x)).size > 1;
+  const yZoom =
+    plotSize >= 8 && new Set(visiblePoints.map(({ y }) => y)).size > 1;
   const xMedian = guides
     ? median(plot.points.map((point) => point.x))
     : undefined;
@@ -89,26 +97,36 @@ export function makeScatterOption({
     ? median(plot.points.map((point) => point.y))
     : undefined;
   const axis = (label: string, log: boolean, key: "x" | "y") => {
-    const range = log
-      ? logAxisRange(plot.points.map((point) => point[key]))
-      : undefined;
+    const values = visiblePoints.map((point) => point[key]);
+    const range = log ? logAxisRange(values) : undefined;
+    const lower = Math.min(...values);
+    const upper = Math.max(...values);
+    const padding = (upper - lower) * 0.1;
     return {
       type: log ? ("log" as const) : ("value" as const),
       ...(range
         ? { logBase: 10, min: range.min, max: range.max }
-        : { scale: true }),
+        : {
+            scale: true,
+            ...(focus && padding > 0
+              ? { min: lower - padding, max: upper + padding }
+              : {}),
+          }),
       name: log ? `${label} · log₁₀` : label,
+      splitNumber: 5,
       nameTextStyle: {
         fontWeight: 600 as const,
         color: "#314861",
         fontSize: 12,
       },
       axisLabel: {
-        showMinLabel: true,
+        showMinLabel: !focus,
+        showMaxLabel: !focus,
         hideOverlap: true,
         color: "#53677e",
         customValues: range?.ticks.length ? range.ticks : undefined,
-        formatter: (value: number) => formatNumber(value, region),
+        formatter: (value: number) =>
+          formatNumber(value, region, Math.abs(value) >= 10000),
       },
       splitLine: { show: true, lineStyle: { color: "#e2eaf4" } },
       axisLine: { lineStyle: { color: "#8297ad" } },
@@ -152,7 +170,7 @@ export function makeScatterOption({
         },
         symbolSize: (data) =>
           largest
-            ? maxBubbleDiameter *
+            ? bubbleDiameter *
               Math.sqrt(Number((data as number[])[2]) / largest)
             : plotSize > 200
               ? 6
@@ -168,7 +186,8 @@ export function makeScatterOption({
               data: lines,
             }
           : undefined,
-        data: [...points]
+        data: points
+          .filter(({ index }) => visibleIndices.has(index))
           .sort((left, right) => (right.size ?? 0) - (left.size ?? 0))
           .map((point) => ({
             value: bubble
@@ -198,8 +217,8 @@ export function makeScatterOption({
     grid: {
       top: 37,
       left: 8,
-      right: 22,
-      bottom: showZoom ? 77 : 54,
+      right: yZoom ? 34 : 22,
+      bottom: xZoom ? 77 : 54,
       containLabel: true,
     },
     xAxis: {
@@ -225,17 +244,40 @@ export function makeScatterOption({
         moveOnMouseMove: false,
         filterMode: "none",
       },
-      ...(showZoom
+      {
+        type: "inside",
+        yAxisIndex: 0,
+        zoomOnMouseWheel: "ctrl",
+        moveOnMouseMove: false,
+        filterMode: "none",
+      },
+      ...(xZoom
         ? [
             {
               type: "slider" as const,
               xAxisIndex: 0,
-              minSpan: 4,
+              minSpan: 3,
               filterMode: "none" as const,
               showDataShadow: false,
               showDetail: false,
-              height: 15,
+              height: 14,
               bottom: 8,
+            },
+          ]
+        : []),
+      ...(yZoom
+        ? [
+            {
+              type: "slider" as const,
+              yAxisIndex: 0,
+              minSpan: 3,
+              filterMode: "none" as const,
+              showDataShadow: false,
+              showDetail: false,
+              width: 13,
+              right: 4,
+              top: 34,
+              bottom: xZoom ? 71 : 46,
             },
           ]
         : []),

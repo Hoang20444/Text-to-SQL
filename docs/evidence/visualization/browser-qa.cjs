@@ -636,6 +636,147 @@ async function hoverMark(page, workbench, kind, expected) {
   return false;
 }
 
+async function verifyChartTooltip(page, workbench, kind) {
+  if (kind === "number") {
+    const kpi = workbench.locator(".bi-chart-kpi").first();
+    await kpi.hover();
+    const tooltip = kpi.getByRole("tooltip");
+    await tooltip.waitFor();
+    const text = await tooltip.innerText();
+    await kpi.focus();
+    await page.keyboard.press("Escape");
+    await tooltip.waitFor({ state: "hidden" });
+    await page.mouse.move(3, 3);
+    await kpi.blur();
+    await kpi.hover();
+    await tooltip.waitFor();
+    return text.trim();
+  }
+  const surface = workbench.locator(".runtime-chart-surface").first();
+  await surface.scrollIntoViewIfNeeded();
+  if (kind === "histogram" || kind === "waterfall") {
+    const marks = surface.locator(
+      ".trace.bars .point path, .trace.waterfall .point path, .waterfalllayer .point path",
+    );
+    for (const mark of await marks.all()) {
+      const rect = await mark.boundingBox();
+      if (!rect?.width || !rect.height) continue;
+      await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      const tip = surface.locator(".hoverlayer .hovertext").first();
+      await tip.waitFor({ timeout: 550 }).catch(() => {});
+      if (await tip.isVisible()) return (await tip.textContent()).trim();
+    }
+    assert.fail("Plotly hover returned no visible values for " + kind);
+  }
+  const marks = await surface.evaluate(async (element) => {
+    const url = performance
+      .getEntriesByType("resource")
+      .find(({ name }) => name.includes("/echarts_core.js?")).name;
+    const { getInstanceByDom } = await import(url);
+    const instance = getInstanceByDom(element);
+    const host = element.getBoundingClientRect();
+    const positions = [];
+    if (element && instance.getOption().xAxis?.[0]?.type === "time") {
+      const grid = instance
+        .getModel()
+        .getComponent("grid")
+        .coordinateSystem.getRect();
+      const y = host.top + grid.y + grid.height / 2;
+      for (const datum of instance.getOption().series[0].data.slice(0, 30)) {
+        const coords = datum.value ?? datum;
+        if (Array.isArray(coords)) {
+          const [relative] = instance.convertToPixel(
+            { seriesIndex: 0 },
+            coords,
+          );
+          if (Number.isFinite(relative))
+            positions.push([host.left + relative, y]);
+        }
+      }
+    }
+    for (const model of instance.getModel().getSeries()) {
+      const data = model.getData();
+      for (let index = 0; index < Math.min(data.count(), 36); index++) {
+        const mark = data.getItemGraphicEl(index);
+        if (!mark && model.subType === "line") {
+          const [x, y] = data.getItemLayout(index) ?? [];
+          const screenX = host.left + x;
+          const screenY = host.top + y;
+          if (
+            screenX > 0 &&
+            screenX < innerWidth &&
+            screenY > 0 &&
+            screenY < innerHeight
+          )
+            positions.push([screenX, screenY]);
+        }
+        if (!mark) continue;
+        const variants = [mark];
+        if (mark.isGroup)
+          mark.traverse((child) => {
+            if (child.shape) variants.push(child);
+          });
+        for (const graphic of variants.slice(0, 5)) {
+          const shape = graphic.shape;
+          const bounds = graphic.getBoundingRect().clone();
+          const transform = graphic.getComputedTransform();
+          if (transform) bounds.applyTransform(transform);
+          let x = bounds.x + bounds.width / 2;
+          let y = bounds.y + bounds.height / 2;
+          if (graphic.type === "sector") {
+            const angle = (shape.startAngle + shape.endAngle) / 2;
+            const radius = (shape.r + shape.r0) / 2;
+            x = shape.cx + radius * Math.cos(angle);
+            y = shape.cy + radius * Math.sin(angle);
+          } else if (
+            Array.isArray(shape?.points) &&
+            graphic.type === "polygon"
+          ) {
+            x =
+              shape.points.reduce((sum, point) => sum + point[0], 0) /
+              shape.points.length;
+            y =
+              shape.points.reduce((sum, point) => sum + point[1], 0) /
+              shape.points.length;
+          }
+          if (
+            x >= 0 &&
+            x < host.width &&
+            y >= 0 &&
+            y < host.height &&
+            x + host.left > 0 &&
+            x + host.left < innerWidth &&
+            y + host.top > 0 &&
+            y + host.top < innerHeight
+          )
+            positions.push([host.left + x, host.top + y]);
+        }
+      }
+    }
+    return positions;
+  });
+  for (const [x, y] of marks) {
+    if (x < 1 || y < 1 || x >= desktop.width || y >= desktop.height) continue;
+    await page.mouse.move(x, y);
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(resolve)),
+    );
+    const text = await surface.evaluate(async (element) => {
+      const url = performance
+        .getEntriesByType("resource")
+        .find(({ name }) => name.includes("/echarts_core.js?")).name;
+      const { getInstanceByDom } = await import(url);
+      const instance = getInstanceByDom(element);
+      const model = instance.getModel().getComponent("tooltip");
+      const tooltip = instance.getViewOfComponentModel(model)?._tooltipContent;
+      if (!tooltip?.isShow()) return "";
+      return tooltip.el?.textContent || tooltip.el?.style?.text || "";
+    });
+    if (text.trim()) return text.trim();
+  }
+  assert.fail("ECharts hover returned no visible values for " + kind);
+}
+
 async function readLineRendering(workbench) {
   return workbench
     .locator(".runtime-chart-surface")
@@ -906,6 +1047,42 @@ async function main() {
             suite === "multiseries"
               ? await inspectMultiseries(workbench, entry)
               : await inspectRenderer(workbench, entry);
+          if (suite === "sql") {
+            audit.pointerTooltip = await verifyChartTooltip(
+              page,
+              workbench,
+              kind,
+            );
+            assert.match(
+              audit.pointerTooltip,
+              /\d/,
+              "Tooltip shows a data value",
+            );
+            if (
+              ["number", "histogram", "waterfall", "candlestick"].includes(kind)
+            ) {
+              const directory = path.join(output, "tooltips");
+              fs.mkdirSync(directory, { recursive: true });
+              const bounds = await workbench.boundingBox();
+              const left = Math.max(0, bounds.x);
+              const top = Math.max(0, bounds.y);
+              await page.screenshot({
+                path: path.join(directory, kind + ".png"),
+                clip: {
+                  x: left,
+                  y: top,
+                  width:
+                    Math.min(desktop.width, bounds.x + bounds.width) - left,
+                  height:
+                    Math.min(desktop.height, bounds.y + bounds.height) - top,
+                },
+              });
+            }
+            await page.mouse.move(3, 3);
+            await workbench.evaluate(
+              () => new Promise((resolve) => requestAnimationFrame(resolve)),
+            );
+          }
           if (suite === "fixtures" && kind === "line") {
             const rendering = await readLineRendering(workbench);
             assert.equal(rendering.observed[2][1], null);

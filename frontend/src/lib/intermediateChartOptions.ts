@@ -2,7 +2,7 @@ import type { EChartsOption } from "echarts";
 import type { Column } from "../api/schema";
 import type { PlotlyData, PlotlyLayout } from "../components/RuntimeChart";
 import { formatValue } from "./format";
-import { chartTimeLabel } from "./chartPoints";
+import { chartTimeLabel, parseChartTime } from "./chartPoints";
 import type { IntermediatePlot } from "./intermediateCharts";
 
 export const messages = {
@@ -28,6 +28,8 @@ export const messages = {
     rightAxis: "Right axis",
     partialDistribution:
       "A histogram needs the full set of observations. Narrow your query or choose a smaller period.",
+    partialTreemap:
+      "A treemap needs all contributions to compute shares. Narrow your query to a complete result.",
     fields: "Choose distinct columns with the required data types.",
     empty: "The chosen columns have no plottable rows.",
     precision:
@@ -79,6 +81,8 @@ export const messages = {
     rightAxis: "Trục phải",
     partialDistribution:
       "Biểu đồ tần suất cần đủ các quan sát. Hãy lọc truy vấn hoặc chọn khoảng thời gian hẹp hơn.",
+    partialTreemap:
+      "Bản đồ cây cần đủ các khoản đóng góp để tính tỷ trọng. Hãy thu hẹp truy vấn để lấy đủ kết quả.",
     fields: "Chọn các cột khác nhau có kiểu dữ liệu phù hợp.",
     empty: "Các cột đã chọn không có dòng nào vẽ được.",
     precision:
@@ -174,15 +178,38 @@ export function makeEntries(
       ],
     }));
   }
+  const timestampAxis =
+    plot.kind === "combo" && plot.columns[0].dataType === "TIMESTAMP"
+      ? new Intl.DateTimeFormat(region, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          second: "2-digit",
+          timeZone: "UTC",
+          timeZoneName: "short",
+        })
+      : undefined;
   const observations = plot.kind === "treemap" ? plot.leaves : plot.points;
   return observations.map(({ index, values }) => ({
     key: index,
-    values: values.map((value, i) => [
-      title(plot.columns[i]),
-      value === null
-        ? words.missing
-        : formatValue(value, plot.columns[i], region),
-    ]),
+    values: values.map((value, i) => {
+      const column = plot.columns[i];
+      if (value === null) return [title(column), words.missing];
+      if (i === 0 && timestampAxis && typeof value === "string") {
+        // The time axis uses UTC for explicit offsets. Local warehouse timestamps
+        // retain their original wall time, without a browser timezone conversion.
+        const instant = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value)
+          ? parseChartTime(value)
+          : null;
+        return [
+          title(column),
+          instant === null ? value : timestampAxis.format(instant),
+        ];
+      }
+      return [title(column), formatValue(value, column, region)];
+    }),
   }));
 }
 
@@ -295,7 +322,29 @@ export function makeIntermediateOption(
       ...base,
       useUTC: true,
       tooltip: sourceTooltip(entries, "axis"),
-      grid: { ...grid, right: plot.sharedAxis ? 32 : 65 },
+      grid: {
+        ...grid,
+        bottom: plot.points.length > 20 ? 83 : grid.bottom,
+        right: plot.sharedAxis ? 32 : 65,
+      },
+      dataZoom:
+        plot.points.length > 20
+          ? [
+              {
+                type: "inside",
+                xAxisIndex: 0,
+                filterMode: "none",
+                zoomOnMouseWheel: "ctrl",
+              },
+              {
+                type: "slider",
+                xAxisIndex: 0,
+                filterMode: "none",
+                height: 15,
+                bottom: 7,
+              },
+            ]
+          : undefined,
       xAxis: timed
         ? {
             type: "time",
@@ -367,7 +416,8 @@ export function makeIntermediateOption(
           showSymbol: plot.points.length <= 16,
           connectNulls: false,
           symbolSize: 5,
-          itemStyle: { color: teal },
+          emphasis: { focus: "none" },
+          itemStyle: { color: teal, borderColor: "#fff", borderWidth: 1 },
           lineStyle: { color: teal, width: 2.5 },
         },
       ],
@@ -416,7 +466,13 @@ export function makeIntermediateOption(
         borderWidth: leaf.index === selected ? 3 : 1,
       },
     }));
-    const groups = [...new Set(plot.leaves.map((leaf) => leaf.group))];
+    const byGroup = new Map<string | undefined, typeof flat>();
+    plot.leaves.forEach(({ group }, index) => {
+      const children = byGroup.get(group) ?? [];
+      children.push(flat[index]);
+      byGroup.set(group, children);
+    });
+    const grouped = !byGroup.has(undefined);
     return {
       ...base,
       series: [
@@ -426,16 +482,16 @@ export function makeIntermediateOption(
           leafDepth: 2,
           top: 10,
           width: "98%",
-          height: groups[0] !== undefined ? "84%" : "92%",
+          height: grouped ? "84%" : "92%",
           roam: false,
           nodeClick: "zoomToNode",
           breadcrumb: {
-            show: groups[0] !== undefined,
+            show: grouped,
             bottom: 8,
             itemStyle: { color: "#314f74" },
           },
           upperLabel: {
-            show: groups[0] !== undefined,
+            show: grouped,
             color: "#fff",
             fontWeight: 700,
             overflow: "truncate",
@@ -451,35 +507,32 @@ export function makeIntermediateOption(
             { itemStyle: { borderColor: "#fff", gapWidth: 3 } },
             { itemStyle: { gapWidth: 2 } },
           ],
-          data:
-            groups[0] === undefined
-              ? flat
-              : groups.map((group) => ({
-                  name: group!,
-                  rowEntry: {
-                    key: -1,
-                    values: [
-                      [title(columns[2]), group!],
-                      [
-                        title(columns[1]),
-                        formatNumber(totals.get(group!)!, region),
-                      ],
-                      [
-                        words.treemapOfTotal,
-                        share.format(totals.get(group!)! / total),
-                      ],
+          data: !grouped
+            ? flat
+            : [...byGroup].map(([group, children]) => ({
+                name: group!,
+                rowEntry: {
+                  key: -1,
+                  values: [
+                    [title(columns[2]), group!],
+                    [
+                      title(columns[1]),
+                      formatNumber(totals.get(group!)!, region),
                     ],
-                  },
-                  itemStyle: {
-                    color: groupColor(group!),
-                    borderColor: "#fff",
-                    borderWidth: 2,
-                    gapWidth: 1,
-                  },
-                  children: flat.filter(
-                    (_, index) => plot.leaves[index].group === group,
-                  ),
-                })),
+                    [
+                      words.treemapOfTotal,
+                      share.format(totals.get(group!)! / total),
+                    ],
+                  ],
+                },
+                itemStyle: {
+                  color: groupColor(group!),
+                  borderColor: "#fff",
+                  borderWidth: 2,
+                  gapWidth: 1,
+                },
+                children,
+              })),
         },
       ],
     };

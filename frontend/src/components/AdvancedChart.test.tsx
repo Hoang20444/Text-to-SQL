@@ -380,9 +380,21 @@ describe("Advanced charts from real query snapshots", () => {
         measure: ["absolute", "relative", "total"],
         x: ["Opening", "Refund", "Closing"],
         y: [70, -10, 0],
+        hovertext: [
+          expect.stringContaining(
+            "Absolute level<br>Input value  70<br>Cumulative  70",
+          ),
+          expect.stringContaining(
+            "Change<br>Input value  -10<br>Cumulative  60",
+          ),
+          expect.stringContaining("Total<br>Input value  —<br>Cumulative  60"),
+        ],
       },
     ]);
     screen.getByText("View chart data").click();
+    expect(
+      screen.getByRole("columnheader", { name: "Input value" }),
+    ).toBeVisible();
     const closing = within(screen.getByRole("row", { name: /Closing/ }));
     expect(closing.getByRole("cell", { name: "60" })).toBeVisible();
   });

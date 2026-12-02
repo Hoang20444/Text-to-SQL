@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { QueryResult } from "../api/schema";
 import {
   formatNumber,
@@ -10,6 +10,7 @@ import {
 import {
   fitScatter,
   profileScatter,
+  scatterFocus,
   type ScatterPlot,
 } from "../lib/scatterAnalysis";
 import {
@@ -32,7 +33,13 @@ const messages = {
     logHelp:
       "Trục log giãn các cụm điểm sát nhau trên thang tuyến tính. Vị trí phản ánh tỷ lệ, nhãn trục và tooltip vẫn ghi giá trị gốc.",
     group: "Nhóm",
-    observed: "Quan sát trên biểu đồ",
+    observed: "quan sát trong kết quả",
+    focus: "Phóng vùng tập trung",
+    full: "Về toàn miền",
+    inside: "Vùng tập trung giữ",
+    outside: "ngoài vùng phóng",
+    zoomHelp: "Kéo thanh dưới hoặc bên phải để thu phóng từng trục.",
+
     overlap: "Tọa độ trùng",
     rowsHere: "Số dòng tại tọa độ này",
     nextAtPosition: "Dòng tiếp theo tại cùng tọa độ",
@@ -53,7 +60,13 @@ const messages = {
     logHelp:
       "Log axes spread out clustered points. Position represents ratios and axis labels and tooltips show the original values.",
     group: "Group",
-    observed: "Plotted observations",
+    observed: "observations in result",
+    focus: "Zoom to the dense region",
+    full: "Reset to full range",
+    inside: "Dense region retains",
+    outside: "outside the zoomed region",
+    zoomHelp: "Drag the bottom or right slider to zoom each axis.",
+
     overlap: "Overlapping positions",
     rowsHere: "Rows at this position",
     nextAtPosition: "Next row at the same position",
@@ -87,41 +100,52 @@ export function ScatterChart({
   const [scale, setScale] = useState<Scale>("automatic");
   const [guides, setGuides] = useState(false);
   const [trend, setTrend] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [zoomRevision, setZoomRevision] = useState(0);
   const bubble = plot.kind === "bubble";
   const label = words[plot.kind];
-  const analysis = profileScatter(plot.points);
+  const analysis = useMemo(() => profileScatter(plot.points), [plot.points]);
+  const focusRegion = useMemo(() => scatterFocus(plot.points), [plot.points]);
+  const focus = focused ? focusRegion : undefined;
+  const focusIds = useMemo(
+    () => focus && new Set(focus.map(({ index }) => index)),
+    [focus],
+  );
+  const diameter = focus ? 26 : maxBubbleDiameter;
   const groups = scatterGroups(plot, words.missing);
   const fits = groups.map(({ points }) => fitScatter(points));
   const hasFit = fits.some(Boolean);
   const logX =
     analysis.x.canLog &&
     (scale === "automatic"
-      ? analysis.x.suggestLog
+      ? !focus && analysis.x.suggestLog
       : scale === "logX" || scale === "logBoth");
   const logY =
     analysis.y.canLog &&
     (scale === "automatic"
-      ? analysis.y.suggestLog
+      ? !focus && analysis.y.suggestLog
       : scale === "logY" || scale === "logBoth");
   const formatter = new Intl.NumberFormat(region, {
     maximumFractionDigits: 2,
     signDisplay: "exceptZero",
   });
-  const entries = makeEntries(plot, region, words).map((entry) => {
-    const combined = analysis.byIndex.get(entry.key);
-    return combined
-      ? {
-          ...entry,
-          values: [
-            ...entry.values,
-            [copy.rowsHere, formatNumber(combined.length, region)] as [
-              string,
-              string,
+  const entries = makeEntries(plot, region, words)
+    .filter(({ key }) => !focusIds || focusIds.has(key))
+    .map((entry) => {
+      const combined = analysis.byIndex.get(entry.key);
+      return combined
+        ? {
+            ...entry,
+            values: [
+              ...entry.values,
+              [copy.rowsHere, formatNumber(combined.length, region)] as [
+                string,
+                string,
+              ],
             ],
-          ],
-        }
-      : entry;
-  });
+          }
+        : entry;
+    });
   const index = Math.min(selection, entries.length - 1);
   const selected = entries[index];
   const samePosition = analysis.byIndex.get(selected.key);
@@ -138,6 +162,8 @@ export function ScatterChart({
     logX,
     logY,
     trend,
+    focus,
+    bubbleDiameter: diameter,
   });
 
   function selectDatum(datum: unknown) {
@@ -171,6 +197,29 @@ export function ScatterChart({
           </p>
         </div>
         <div className="scatter-chart-controls">
+          {focusRegion && !focused && (
+            <button
+              type="button"
+              className="scatter-chart-zoom"
+              onClick={() => {
+                setFocused(true);
+                setSelection(0);
+              }}
+            >
+              {copy.focus}
+            </button>
+          )}
+          <button
+            type="button"
+            className="scatter-chart-next scatter-chart-reset"
+            onClick={() => {
+              setFocused(false);
+              setSelection(0);
+              setZoomRevision((current) => current + 1);
+            }}
+          >
+            {copy.full}
+          </button>
           {(analysis.x.canLog || analysis.y.canLog) && (
             <label>
               {copy.scale}
@@ -202,6 +251,20 @@ export function ScatterChart({
         </div>
       </figcaption>
 
+      {focus && (
+        <p className="scatter-chart-focus" role="status">
+          <strong>
+            {copy.inside} {formatNumber(focus.length, region)} /{" "}
+            {formatNumber(plot.points.length, region)}
+          </strong>
+          {" · "}
+          {formatNumber(plot.points.length - focus.length, region)}{" "}
+          {copy.outside}
+        </p>
+      )}
+      {(focus?.length ?? plot.points.length) >= 8 && (
+        <p className="scatter-chart-hint">{copy.zoomHelp}</p>
+      )}
       {(logX || logY) && <p className="scatter-chart-hint">{copy.logHelp}</p>}
       {plot.groups.length > 0 && (
         <ul className="scatter-group-legend" aria-label={copy.group}>
@@ -232,8 +295,8 @@ export function ScatterChart({
                 <span
                   className="intermediate-size-dot"
                   style={{
-                    width: maxBubbleDiameter * Math.sqrt(fraction),
-                    height: maxBubbleDiameter * Math.sqrt(fraction),
+                    width: diameter * Math.sqrt(fraction),
+                    height: diameter * Math.sqrt(fraction),
                   }}
                 />
                 {formatNumber(largest * fraction, region)}
@@ -243,6 +306,8 @@ export function ScatterChart({
         </div>
       )}
       <RuntimeChart
+        key={`${focused}-${scale}-${zoomRevision}`}
+        preserveZoom
         option={option}
         label={label}
         height={396}

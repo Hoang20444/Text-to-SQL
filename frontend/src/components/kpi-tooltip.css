@@ -1,0 +1,34 @@
+.chart-kpi-tooltip-owner {
+  position: relative;
+}
+
+.chart-kpi-tooltip {
+  position: absolute;
+  z-index: 3;
+  min-width: min(160px, 100%);
+  max-width: calc(100% - 12px);
+  inset-inline-start: 6px;
+  bottom: calc(100% + 2px);
+  color: #18324a;
+  border: 1px solid #cfdeeb;
+  box-shadow: 0 3px 12px #203b5c26;
+  background: #fff;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.chart-kpi-tooltip-owner:hover > .chart-kpi-tooltip:not([hidden]),
+.chart-kpi-tooltip-owner:focus-within > .chart-kpi-tooltip:not([hidden]) {
+  opacity: 1;
+  visibility: visible;
+}
+
+.chart-kpi-tooltip-owner:focus-visible {
+  outline: 2px solid #2260c8;
+  outline-offset: 3px;
+}
