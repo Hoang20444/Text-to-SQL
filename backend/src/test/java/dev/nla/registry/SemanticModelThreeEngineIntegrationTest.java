@@ -315,7 +315,7 @@ class SemanticModelThreeEngineIntegrationTest {
   private String semanticQueryUrl(String engine) throws Exception {
     String dataset = registerDataset(engine);
     String url = "/api/v1/datasets/" + dataset + "/semantic-model";
-    as(TestJwt.admin(), put(url), model(url, "1.0.0", "SUM(orders.total)"))
+    as(TestJwt.admin(), put(url), model(url, "1.0.0", "SUM(shop.orders.total)"))
         .andExpect(status().isOk());
     return "/api/v1/datasets/" + dataset + "/semantic-query";
   }
