@@ -257,4 +257,58 @@ class OperationsIntegrationTest {
             .getContentAsString();
     assertThat(body).doesNotContain("reader-secret-123", FakeAi.TOKEN);
   }
+
+  /** T-7.1.2: packaged suites are offered and run only when every oracle fits the dataset. */
+  @Test
+  void evaluationOffersAndRunsOnlyCompatibleSuites() throws Exception {
+    var all =
+        Json.read(
+            mvc.perform(
+                    get("/api/v1/evaluation/test-suites")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin())))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    var suites = Json.objects(all.get("items"));
+    assertThat(suites).isNotEmpty();
+    String suiteId = Json.str(suites.getFirst(), "suiteId");
+    // The sales dataset has none of the Chinook tables the packaged oracles use.
+    mvc.perform(
+            get("/api/v1/evaluation/test-suites?datasetId=ds-test-pg")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalItems").value(0));
+    var run =
+        Json.obj(
+            "warehouseId",
+            "wh-test-pg",
+            "datasetId",
+            "ds-test-pg",
+            "suiteId",
+            suiteId,
+            "mode",
+            "API");
+    mvc.perform(
+            post("/api/v1/evaluation/run")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(Json.write(run)))
+        .andExpect(status().is4xxClientError());
+    run.put("mode", "MAGIC");
+    mvc.perform(
+            post("/api/v1/evaluation/run")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.admin()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(Json.write(run)))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            get("/api/v1/evaluation/runs")
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.analyst())))
+        .andExpect(status().isForbidden());
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM operation_run WHERE kind='EVALUATION'", Integer.class))
+        .isZero();
+  }
 }
