@@ -179,11 +179,12 @@ export function ErrorState({
   retry?: () => void;
 }) {
   const auth = useAuth();
+  const { t } = useLocale();
   const e =
     error instanceof Error ? error : new Error("Có lỗi khi tải dữ liệu.");
   return (
     <Notice tone="error">
-      <strong>{e.message}</strong>
+      <strong>{t(e.message)}</strong>
       {e instanceof ApiError && (
         <>
           <small>
@@ -194,7 +195,7 @@ export function ErrorState({
             <Link
               to={`/query/${encodeURIComponent(e.details.queryId)}/technical`}
             >
-              Xem trạng thái truy vấn
+              {t("Xem trạng thái truy vấn")}
             </Link>
           )}
         </>
@@ -203,12 +204,12 @@ export function ErrorState({
         {retry && (
           <Button onClick={retry}>
             <RefreshCw size={15} />
-            Thử lại
+            {t("Thử lại")}
           </Button>
         )}
         {e instanceof ApiError && e.status === 401 && (
           <Button onClick={() => void auth.login().catch(() => {})}>
-            Đăng nhập lại
+            {t("Đăng nhập lại")}
           </Button>
         )}
       </div>
@@ -233,13 +234,14 @@ export function Empty({
   description?: string;
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   return (
     <div className="empty">
       <div className="empty-icon">
         <Database size={30} />
       </div>
-      <h3>{title}</h3>
-      <p>{description}</p>
+      <h3>{t(title)}</h3>
+      <p>{t(description)}</p>
       {action}
     </div>
   );
@@ -711,6 +713,7 @@ export function Filters({
   onApply: (values: Record<string, string>) => void;
   onReset: () => void;
 }) {
+  const { t } = useLocale();
   const [error, setError] = useState("");
   return (
     <form
@@ -740,11 +743,11 @@ export function Filters({
           }}
         >
           <RefreshCw size={15} />
-          Đặt lại
+          {t("Đặt lại")}
         </Button>
         <Button variant="primary" type="submit">
           <Search size={16} />
-          Áp dụng
+          {t("Áp dụng")}
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}

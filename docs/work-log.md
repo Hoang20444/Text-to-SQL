@@ -53,3 +53,11 @@ Commit `feat(frontend): connect sprint 7 evaluation, history and monitoring`.
 - Kế thừa ba màn từ `toannnnq1424/text-to-sql`. Đánh giá có tiến độ, điểm theo engine, SQL thực tế và SQL tham chiếu. Lịch sử có dấu hiệu lệch phiên bản, tìm kiếm/lọc và tab audit ADMIN. Monitoring nối thống kê Java, service probes và sự kiện gần đây.
 - Nối phần Java Hoàng còn thiếu bằng việc dùng lại bộ điều phối evaluation, Store và QueryService. Dùng corpus đã có sẵn trong nhánh Hoàng. Không thêm source fork hoặc bộ corpus khác. Wren Engine vẫn chỉ là dependency gián tiếp của pipeline AI hiện có.
 - PASS build, 102 test FE và 32 test Java về truy vấn/phân quyền. Smoke của endpoint evaluation mới được kiểm riêng.
+
+## 2026-12-02 13:29 UTC+07 · Sprint 8 · Frontend · module/hoang-sprint-07-08
+
+Commit `feat(frontend): compare evaluation runs and harden result presentation`.
+
+- T-8.1.3 lọc theo nhóm phân tích, từ chối và hỏi nối tiếp. So sánh hai run đã kết thúc từ cùng bộ câu hỏi và dataset, thông báo khi revision khác.
+- T-8.2.3 kiểm độ chính xác số dạng chuỗi, NULL, dữ liệu lớn, copy giá trị dài và snapshot trống/không còn. T-8.3.1 bổ sung Việt/Anh cho màn so sánh, kết quả, thông báo lỗi và bộ lọc dùng chung.
+- PASS 104 test frontend và build trong worktree Sprint 7–8. Chất lượng bản dịch chưa được người bản ngữ thẩm định, chưa khẳng định đã kiểm thủ công mọi trang tại mọi kích thước.
