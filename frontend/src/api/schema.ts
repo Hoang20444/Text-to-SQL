@@ -133,14 +133,35 @@ export const ResultSchema = z
       }
   });
 export type QueryResult = z.infer<typeof ResultSchema>;
-export const ChartTypeSchema = z.enum([
+export const BasicChartTypeSchema = z.enum([
   "table",
   "number",
   "bar",
+  "column",
   "grouped-bar",
+  "stacked-bar",
   "line",
   "area",
   "pie",
+  "donut",
+]);
+export type BasicChartType = z.infer<typeof BasicChartTypeSchema>;
+export const ChartTypeSchema = z.enum([
+  ...BasicChartTypeSchema.options,
+  "scatter",
+  "histogram",
+  "heatmap",
+  "bubble",
+  "combo",
+  "treemap",
+  "waterfall",
+  "pareto",
+  "box",
+  "funnel",
+  "bump",
+  "candlestick",
+  "anomaly",
+  "calendar",
 ]);
 export type ChartType = z.infer<typeof ChartTypeSchema>;
 export const ChartSchema = z.object({
@@ -149,7 +170,14 @@ export const ChartSchema = z.object({
   x: z.string().optional(),
   series: z.array(z.object({ column: id, label: z.string() })),
   reason: z.string().optional(),
+  group: id.optional(),
+  order: id.optional(),
+  bins: z.number().int().min(2).max(40).optional(),
 });
+export const BasicChartSchema = ChartSchema.extend({
+  type: BasicChartTypeSchema,
+});
+export type BasicChartSpec = z.infer<typeof BasicChartSchema>;
 export type ChartSpec = z.infer<typeof ChartSchema>;
 export const QueryStatusSchema = z.enum([
   "RUNNING",

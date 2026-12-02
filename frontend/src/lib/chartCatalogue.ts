@@ -1,0 +1,338 @@
+import type { Column, QueryResult } from "../api/schema";
+
+export type ChartField =
+  "x" | "group" | "value" | "second" | "third" | "fourth" | "order";
+export type FieldMapping = Partial<Record<ChartField, string>>;
+type Word = readonly [string, string];
+export type ColumnKind = "number" | "time" | "dimension";
+type Input = {
+  field: ChartField;
+  label: Word;
+  columns: ColumnKind;
+  optional?: true;
+};
+type ChartDefinition = {
+  title: Word;
+  level: 1 | 2 | 3;
+  inputs: readonly Input[];
+};
+
+const measure: Input = {
+  field: "value",
+  label: ["Giá trị", "Value"],
+  columns: "number",
+};
+const category: Input = {
+  field: "x",
+  label: ["Hạng mục", "Category"],
+  columns: "dimension",
+};
+const time: Input = {
+  field: "x",
+  label: ["Mốc thời gian", "Time field"],
+  columns: "time",
+};
+const group: Input = {
+  field: "group",
+  label: ["Nhóm", "Group"],
+  columns: "dimension",
+};
+const dateOrLabel: Input = {
+  ...category,
+  label: ["Hạng mục hoặc kỳ", "Category or period"],
+};
+const amount = (field: ChartField, vi: string, en: string): Input => ({
+  field,
+  label: [vi, en],
+  columns: "number",
+});
+const optional = (input: Input): Input => ({ ...input, optional: true });
+const order = amount("order", "Thứ tự", "Stage order");
+const coordinate = amount("x", "Trục X", "X axis");
+const extraMeasure = amount("second", "Chỉ số thứ hai", "Second measure");
+const additionalMeasures = [
+  optional(extraMeasure),
+  optional(amount("third", "Chỉ số thứ ba", "Third measure")),
+  optional(amount("fourth", "Chỉ số thứ tư", "Fourth measure")),
+];
+
+export const chartCatalogue = {
+  column: {
+    title: ["Cột", "Column chart"],
+    level: 1,
+    inputs: [category, measure],
+  },
+  line: {
+    title: ["Đường", "Line chart"],
+    level: 1,
+    inputs: [time, measure, ...additionalMeasures],
+  },
+  pie: {
+    title: ["Hình tròn", "Pie chart"],
+    level: 1,
+    inputs: [category, measure],
+  },
+  donut: {
+    title: ["Vành khuyên", "Donut chart"],
+    level: 1,
+    inputs: [category, measure],
+  },
+  area: {
+    title: ["Diện tích", "Area chart"],
+    level: 1,
+    inputs: [time, measure, ...additionalMeasures],
+  },
+  number: {
+    title: ["Thẻ KPI", "KPI cards"],
+    level: 1,
+    inputs: [measure, ...additionalMeasures],
+  },
+  "grouped-bar": {
+    title: ["Cột theo nhóm", "Grouped chart"],
+    level: 2,
+    inputs: [dateOrLabel, optional(group), measure, ...additionalMeasures],
+  },
+  "stacked-bar": {
+    title: ["Cột chồng", "Stacked columns"],
+    level: 2,
+    inputs: [dateOrLabel, optional(group), measure, ...additionalMeasures],
+  },
+  scatter: {
+    title: ["Phân tán", "Scatter plot"],
+    level: 2,
+    inputs: [coordinate, amount("value", "Trục Y", "Y axis")],
+  },
+  histogram: {
+    title: ["Phân phối tần suất", "Histogram"],
+    level: 2,
+    inputs: [measure],
+  },
+  heatmap: {
+    title: ["Ma trận nhiệt", "Heatmap"],
+    level: 2,
+    inputs: [
+      { ...category, label: ["Cột", "Column"] },
+      { ...group, label: ["Hàng", "Row"] },
+      measure,
+    ],
+  },
+  bubble: {
+    title: ["Bong bóng", "Bubble chart"],
+    level: 2,
+    inputs: [
+      coordinate,
+      amount("value", "Trục Y", "Y axis"),
+      amount("second", "Kích thước", "Size"),
+    ],
+  },
+  combo: {
+    title: ["Cột kết hợp đường", "Combo chart"],
+    level: 2,
+    inputs: [
+      dateOrLabel,
+      amount("value", "Giá trị cột", "Bar measure"),
+      amount("second", "Giá trị đường", "Line measure"),
+    ],
+  },
+  treemap: {
+    title: ["Bản đồ cây", "Treemap"],
+    level: 2,
+    inputs: [
+      category,
+      optional({ ...group, label: ["Nhóm cha", "Parent category"] }),
+      measure,
+    ],
+  },
+  waterfall: {
+    title: ["Thác nước", "Waterfall"],
+    level: 3,
+    inputs: [
+      category,
+      amount("value", "Mức tăng hoặc giảm", "Signed change"),
+      order,
+    ],
+  },
+  pareto: {
+    title: ["Pareto", "Pareto"],
+    level: 3,
+    inputs: [category, measure],
+  },
+  box: {
+    title: ["Hộp phân phối", "Box plot"],
+    level: 3,
+    inputs: [category, measure],
+  },
+  funnel: {
+    title: ["Phễu chuyển đổi", "Funnel"],
+    level: 3,
+    inputs: [
+      category,
+      amount("value", "Số lượng còn lại", "Count remaining"),
+      order,
+    ],
+  },
+  bump: {
+    title: ["Diễn biến thứ hạng", "Bump chart"],
+    level: 3,
+    inputs: [time, group, measure],
+  },
+  candlestick: {
+    title: ["Nến OHLC", "OHLC candlesticks"],
+    level: 3,
+    inputs: [
+      time,
+      amount("value", "Mở cửa", "Open"),
+      amount("second", "Cao nhất", "High"),
+      amount("third", "Thấp nhất", "Low"),
+      amount("fourth", "Đóng cửa", "Close"),
+    ],
+  },
+  anomaly: {
+    title: ["Điểm bất thường", "Anomaly chart"],
+    level: 3,
+    inputs: [time, measure],
+  },
+  calendar: {
+    title: ["Lịch nhiệt", "Calendar heatmap"],
+    level: 3,
+    inputs: [time, measure],
+  },
+} as const satisfies Record<string, ChartDefinition>;
+
+export type CatalogueKind = keyof typeof chartCatalogue;
+export const catalogueKinds = Object.keys(chartCatalogue) as CatalogueKind[];
+export function isCatalogueKind(type: unknown): type is CatalogueKind {
+  return typeof type === "string" && Object.hasOwn(chartCatalogue, type);
+}
+export const measureSlots = ["value", "second", "third", "fourth"] as const;
+export function eligibleColumns(columns: Column[], kind: ColumnKind) {
+  if (kind === "time")
+    return columns.filter(
+      (column) =>
+        column.semanticRole === "TIME" ||
+        ["DATE", "TIMESTAMP"].includes(column.dataType),
+    );
+  if (kind === "number")
+    return columns.filter((column) =>
+      ["INTEGER", "BIGINT", "DECIMAL", "FLOAT"].includes(column.dataType),
+    );
+  return columns;
+}
+
+export function chartTitle(kind: CatalogueKind, language: "vi" | "en") {
+  return chartCatalogue[kind].title[language === "en" ? 1 : 0];
+}
+
+export function previewableResult(result: QueryResult) {
+  return !result.truncated && result.rows.length === result.returnedRowCount;
+}
+
+export function pivotCategory(
+  result: QueryResult,
+  x: string,
+  group: string,
+  value: string,
+): { result: QueryResult; series: { column: string; label: string }[] } | null {
+  const source = result.columns.find((column) => column.name === value);
+  const dimension = result.columns.find((column) => column.name === x);
+  if (!source || !dimension || !previewableResult(result)) return null;
+  const levels = new Map<string, { column: string; label: string }>();
+  const entities = new Map<unknown, QueryResult["rows"][number]>();
+  for (const row of result.rows) {
+    if (row[x] == null || row[group] == null) return null;
+    const label = String(row[group]);
+    if (!levels.has(label)) {
+      if (levels.size === 6) return null;
+      levels.set(label, { column: `__chart_value_${levels.size}`, label });
+    }
+    const measure = levels.get(label)!;
+    const entry = entities.get(row[x]) ?? { __chart_category: row[x] };
+    if (Object.hasOwn(entry, measure.column)) return null;
+    entry[measure.column] = row[value];
+    entities.set(row[x], entry);
+  }
+  if (levels.size < 2) return null;
+  const series = [...levels.values()];
+  const rows = [...entities.values()];
+  for (const row of rows) for (const { column } of series) row[column] ??= null;
+  return {
+    result: {
+      ...result,
+      rows,
+      returnedRowCount: rows.length,
+      columns: [
+        { ...dimension, name: "__chart_category" },
+        ...series.map(({ column, label }) => ({
+          ...source,
+          name: column,
+          label,
+          unit: source.unit || source.name,
+        })),
+      ],
+    },
+    series,
+  };
+}
+
+const chartPhrases: Record<CatalogueKind, string[]> = {
+  column: ["cot dung", "bieu do cot", "column chart", "vertical bar"],
+  line: ["bieu do duong", "line chart", "line graph"],
+  pie: ["hinh tron", "bieu do tron", "pie chart"],
+  donut: ["vanh khuyen", "donut", "doughnut"],
+  area: ["bieu do dien tich", "area chart"],
+  number: ["the kpi", "kpi"],
+  "grouped-bar": [
+    "cot nhom",
+    "cot theo nhom",
+    "grouped bar",
+    "grouped columns",
+  ],
+  "stacked-bar": ["cot chong", "stacked bar", "stacked columns"],
+  scatter: ["bieu do phan tan", "scatter", "scatterplot"],
+  histogram: ["histogram", "phan phoi tan suat", "phan bo tan suat"],
+  heatmap: ["ma tran nhiet", "ban do nhiet", "heatmap"],
+  bubble: ["bieu do bong bong", "bubble chart", "ve bubble"],
+  combo: ["cot ket hop duong", "combo chart", "bieu do combo", "goi y combo"],
+  treemap: ["ban do cay", "treemap"],
+  waterfall: ["thac nuoc", "waterfall", "cau noi tang giam"],
+  pareto: ["pareto"],
+  box: ["box plot", "boxplot", "hop phan phoi", "hop phan bo"],
+  funnel: ["bieu do pheu", "pheu mua lai", "pheu chuyen doi", "funnel"],
+  bump: ["bump chart", "bump", "bieu do thay doi thu hang"],
+  candlestick: ["nen ohlc", "candlestick", "ohlc"],
+  anomaly: ["bieu do bat thuong", "anomaly chart", "hien thi anomaly"],
+  calendar: ["lich nhiet", "calendar heatmap"],
+};
+
+function normalizeChartPhrase(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replaceAll("đ", "d")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** An explicit display request controls presentation. It does not affect SQL or validation. */
+export function requestedChartKind(
+  question: string,
+): CatalogueKind | undefined {
+  const source = ` ${normalizeChartPhrase(question)} `;
+  const matches = catalogueKinds.flatMap((kind) =>
+    chartPhrases[kind]
+      .filter((phrase) => source.includes(` ${phrase} `))
+      .map((phrase) => ({ kind, phrase })),
+  );
+  // A more specific phrase wins only when it contains the other match, e.g. calendar heatmap.
+  const specific = matches.filter(
+    ({ phrase }) =>
+      !matches.some(
+        (other) =>
+          other.phrase !== phrase &&
+          ` ${other.phrase} `.includes(` ${phrase} `),
+      ),
+  );
+  const kinds = [...new Set(specific.map(({ kind }) => kind))];
+  return kinds.length === 1 ? kinds[0] : undefined;
+}

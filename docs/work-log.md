@@ -1,5 +1,11 @@
 # Nhật ký triển khai
 
+## 2026-12-02 14:55 UTC+07 · Trực quan hóa · Frontend · module/analytics-report-and-charts
+
+Commit `feat(frontend): ship 22 chart types and captured data evidence`.
+
+- Màn Biểu đồ có chọn kiểu/gán cột Level 1–3 từ snapshot. Tooltip giữ giá trị gốc, đơn vị và số suy ra. Kiểm báo cáo tháng với nền sáng, tương phản tiêu đề 14,8:1, giữ đường lịch và 4 câu SQL. PASS build và 203 test FE trong suite; Chrome 22 kiểu, tooltip ở 3 họ renderer, phím Escape/lịch, viewport 390 px. 21 SQL Chinook + 1 đối chứng bất thường, ảnh và giới hạn AI được ghi tại docs/evidence/visualization. Nội dung VI/EN đã kiểm giao diện báo cáo và nhãn catalogue; chưa có thẩm định độc lập.
+
 ## 2026-12-02 14:55 UTC+07 · Trực quan hóa · AI · module/analytics-report-and-charts
 
 Commit `feat(ai): validate extended chart hints without changing SQL grain`.

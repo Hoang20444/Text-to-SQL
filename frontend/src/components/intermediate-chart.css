@@ -1,0 +1,166 @@
+.intermediate-chart {
+  min-width: 0;
+  margin: 0;
+  color: #162849;
+}
+
+.intermediate-chart-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 1rem;
+}
+
+.intermediate-chart-note,
+.intermediate-chart-legend,
+.intermediate-chart-navigation span,
+.intermediate-chart-details dt {
+  color: #435c7d;
+  font-size: 0.82rem;
+}
+
+.intermediate-chart-note {
+  margin: 0.55rem 0 0.2rem;
+}
+
+.intermediate-chart-message {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  color: #3e536e;
+  border: 1px solid #dbe7f6;
+  border-radius: 0.7rem;
+  background: #f5f9ff;
+}
+
+.intermediate-chart-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  margin: 0.55rem 0 0.75rem;
+  background: #fcfdff;
+  border: 1px solid #dfe9f7;
+  border-radius: 0.75rem;
+}
+
+.intermediate-chart-scroll svg {
+  display: block;
+  max-width: none;
+  font-family: inherit;
+}
+
+.intermediate-axis {
+  color: #3f587b;
+}
+
+.intermediate-axis text {
+  font-size: 10px;
+  fill: currentColor;
+}
+
+.intermediate-axis line {
+  stroke: #e2ebf6;
+}
+
+.intermediate-mark {
+  cursor: pointer;
+}
+
+.intermediate-point {
+  fill-opacity: 0.58;
+  stroke: #0d51b9;
+  stroke-width: 0.7;
+}
+
+.intermediate-mark[data-selected="true"] .intermediate-data-mark,
+.intermediate-mark:hover .intermediate-data-mark {
+  stroke: #102a55;
+  stroke-width: 2;
+}
+
+.intermediate-treemap-label {
+  fill: white;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.intermediate-treemap-group {
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #14294e;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.intermediate-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0.4rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.intermediate-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.intermediate-chart-legend li span {
+  display: inline-block;
+  min-width: 0.72rem;
+  height: 0.72rem;
+  border-radius: 0.16rem;
+  background: #1764d8;
+}
+
+.intermediate-chart-legend li:nth-child(2) span {
+  height: 0.24rem;
+  background: #007f75;
+}
+
+.intermediate-chart-details {
+  padding: 0.7rem 0.85rem;
+  background: #f5f9ff;
+  border: 1px solid #dfe9f7;
+  border-radius: 0.7rem;
+}
+
+.intermediate-chart-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0.6rem 0 0;
+}
+
+.intermediate-chart-details dd {
+  margin: 0.1rem 0 0;
+  font-weight: 600;
+  font-size: 0.87rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.intermediate-chart-navigation > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.intermediate-chart-navigation button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  border: 1px solid #c8d9f2;
+  border-radius: 0.43rem;
+  background: #fff;
+  color: #1251a2;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.intermediate-chart-navigation button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

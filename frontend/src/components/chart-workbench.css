@@ -1,0 +1,40 @@
+.chart-workbench {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.chart-workbench-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.chart-workbench-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  background: #f6f9fd;
+  border: 1px solid #dce7f6;
+  border-radius: 10px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chart-workbench-fields legend {
+  padding-inline: 5px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #253c63;
+}
+
+.chart-workbench-fields .field {
+  min-width: 0;
+  margin: 0;
+}
+
+.chart-workbench-fields select {
+  font-size: 0.85rem;
+  width: 100%;
+}

@@ -42,6 +42,7 @@ import {
 import { SqlBlock } from "../components/ui";
 import { ResultTable } from "../components/ResultTable";
 import { Visualization, scalarColumn } from "../components/Visualization";
+import { ChartWorkbench } from "../components/ChartWorkbench";
 import { loadChartSnapshot } from "../lib/chartSnapshot";
 import { PageHeading } from "../components/Shell";
 import {
@@ -620,6 +621,8 @@ export function ResultPage() {
                     spec={q.chart}
                     result={q.result}
                     queryId={id}
+                    workbench
+                    question={q.question}
                   />
                 ) : (
                   <Empty />
@@ -810,8 +813,25 @@ export function ResultPage() {
 
 function SnapshotVisualization({
   queryId,
+  workbench,
+  question,
   ...props
-}: ComponentProps<typeof Visualization> & { queryId: string }) {
+}: ComponentProps<typeof Visualization> & {
+  queryId: string;
+  workbench?: boolean;
+  question?: string;
+}) {
+  const display = (result: typeof props.result) =>
+    workbench ? (
+      <ChartWorkbench
+        key={queryId}
+        spec={props.spec}
+        result={result}
+        question={question}
+      />
+    ) : (
+      <Visualization key={queryId} {...props} result={result} />
+    );
   const needsPages =
     props.result.rows.length < Math.min(props.result.returnedRowCount, 1000);
   const snapshot = useQuery({
@@ -821,7 +841,7 @@ function SnapshotVisualization({
     staleTime: Infinity,
     retry: false,
   });
-  if (!needsPages) return <Visualization key={queryId} {...props} />;
+  if (!needsPages) return display(props.result);
   return (
     <>
       {props.result.returnedRowCount > 1000 && (
@@ -830,11 +850,7 @@ function SnapshotVisualization({
           đọc các dòng còn lại; không chạy lại model hoặc SQL khi đổi tab.
         </Notice>
       )}
-      <Resource resource={snapshot}>
-        {(complete) => (
-          <Visualization key={queryId} {...props} result={complete} />
-        )}
-      </Resource>
+      <Resource resource={snapshot}>{display}</Resource>
     </>
   );
 }

@@ -17,3 +17,5 @@ Tài liệu quy ước giao tiếp chung giữa 3 thành viên (`Frontend`, `Bac
 13. [Final Acceptance & Defense Guide](../final-acceptance-and-defense-guide.md): Báo cáo nghiệm thu 3 hệ CSDL (Sprint 1–8), kịch bản demo đầu-cuối 8 bước và bộ câu hỏi Q&A bảo vệ dự án.
 
 14. [Monthly Report](monthly-report.md) mô tả API báo cáo tháng, phép phân rã, dấu vết SQL thực thi và diễn giải từ snapshot.
+
+15. [Visualization Levels](visualization-levels.md) mô tả 22 biểu đồ, cấu trúc dữ liệu và điều kiện vẽ cho Level 1–3.
