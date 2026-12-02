@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isOidcAuthorityAllowed } from "./auth";
+import { isOidcAuthorityAllowed, needsInitialSignIn } from "./auth";
+import { User } from "oidc-client-ts";
 
 describe("OIDC authority transport", () => {
   it("accepts HTTPS authorities", () => {
@@ -55,5 +56,23 @@ describe("OIDC authority transport", () => {
     "not a URL",
   ])("rejects unsafe authority %s despite local flags", (value) => {
     expect(isOidcAuthorityAllowed(value, true, true, "localhost")).toBe(false);
+  });
+});
+
+describe("initial OIDC sign-in", () => {
+  it("redirects once for a new session and honors an intentional logout", () => {
+    expect(needsInitialSignIn(null, false)).toBe(true);
+    expect(needsInitialSignIn(null, true)).toBe(false);
+  });
+
+  it("does not restart a redirect for an expired session", () => {
+    const user = new User({
+      access_token: "test-only",
+      token_type: "Bearer",
+      expires_at: 1,
+      profile: { sub: "subject", iss: "issuer", aud: "client", exp: 1, iat: 0 },
+    });
+    expect(user.expired).toBe(true);
+    expect(needsInitialSignIn(user, false)).toBe(false);
   });
 });

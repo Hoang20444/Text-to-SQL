@@ -35,6 +35,10 @@ const en: Record<string, string> = {
   "Thử lại": "Retry",
   "Đang tải dữ liệu…": "Loading data…",
   "Đăng nhập": "Sign in",
+  "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.":
+    "Your session expired. Sign in again.",
+  "Không thể hoàn tất đăng nhập OIDC. Kiểm tra cấu hình và thử lại.":
+    "Could not complete sign-in. Check the OIDC configuration and retry.",
   "Chưa đăng nhập": "Not signed in",
   "Đăng xuất": "Sign out",
   "Áp dụng": "Apply",
