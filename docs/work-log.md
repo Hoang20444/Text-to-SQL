@@ -45,3 +45,11 @@ Commit `feat(frontend): connect sprint 6 pipelines, quality and query admission`
 - T-6.1.3, T-6.2.3, T-6.3.3: port pipeline bốn bước, lịch sử và sáu loại quy tắc từ repo gốc. Hủy chờ dùng AbortController. Backend có thể tiếp tục chạy nếu đã nhận yêu cầu đồng bộ.
 - Nối riêng API kiểm tra namespace của processing writer và timestamp của từng bước. Dùng quy trình Java của PR #18 cho transaction, idempotency và kiểm tra dữ liệu.
 - PASS 142 test/build FE và 8 test Java tích hợp admission, pipeline và quality trên tập kho PostgreSQL/MySQL/SQL Server. Chưa chạy lại mọi luồng UI bằng browser thật ở Sprint 6.
+
+## 2026-12-02 13:24 UTC+07 · Sprint 7 · FE/BE integration · module/hoang-sprint-07-08
+
+Commit `feat(frontend): connect sprint 7 evaluation, history and monitoring`.
+
+- Kế thừa ba màn từ `toannnnq1424/text-to-sql`. Đánh giá có tiến độ, điểm theo engine, SQL thực tế và SQL tham chiếu. Lịch sử có dấu hiệu lệch phiên bản, tìm kiếm/lọc và tab audit ADMIN. Monitoring nối thống kê Java, service probes và sự kiện gần đây.
+- Nối phần Java Hoàng còn thiếu bằng việc dùng lại bộ điều phối evaluation, Store và QueryService. Dùng corpus đã có sẵn trong nhánh Hoàng. Không thêm source fork hoặc bộ corpus khác. Wren Engine vẫn chỉ là dependency gián tiếp của pipeline AI hiện có.
+- PASS build, 102 test FE và 32 test Java về truy vấn/phân quyền. Smoke của endpoint evaluation mới được kiểm riêng.

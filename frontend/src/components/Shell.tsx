@@ -6,6 +6,7 @@ import {
   Activity,
   CloudUpload,
   Database,
+  History,
   GitBranch,
   Shield,
   BrainCircuit,
@@ -34,6 +35,7 @@ import { useQuery } from "@tanstack/react-query";
 export const navigation = [
   { to: "/", label: "Trang chủ", icon: Home },
   { to: "/query", label: "Truy vấn", icon: MessageCircle },
+  { to: "/history", label: "Lịch sử truy vấn", icon: History },
   { to: "/catalog", label: "Data Catalog", icon: Table2 },
   { to: "/warehouses", label: "Kho dữ liệu", icon: Database },
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },

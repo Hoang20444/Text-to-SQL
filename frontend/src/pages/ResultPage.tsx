@@ -62,7 +62,8 @@ export function ResultPage() {
     [followUpOpen, setFollowUpOpen] = useState(false),
     [approving, setApproving] = useState(false),
     [followUpError, setFollowUpError] = useState("");
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const english = locale === "en";
   const followUpRegion = useId();
   const query = useQuery({
     queryKey: ["query", id],
@@ -341,6 +342,48 @@ export function ResultPage() {
                 </Card>
               )}
             </div>
+            {(q.versionDrift?.schemaChanged ||
+              q.versionDrift?.semanticChanged) && (
+              <Notice tone="warning">
+                <div className="history-drift-notice">
+                  <strong>
+                    {english
+                      ? "This result uses an older dataset version."
+                      : "Kết quả này dùng phiên bản dữ liệu cũ."}
+                  </strong>
+                  {q.versionDrift.schemaChanged && (
+                    <span>
+                      {english ? "Schema" : "Cấu trúc"} {q.schemaVersion} →{" "}
+                      {q.versionDrift.currentSchemaVersion}
+                    </span>
+                  )}
+                  {q.versionDrift.semanticChanged && (
+                    <span>
+                      {english ? "Semantic model" : "Mô hình ngữ nghĩa"}{" "}
+                      {q.semanticVersion} →{" "}
+                      {q.versionDrift.currentSemanticVersion}
+                    </span>
+                  )}
+                  {auth.can("ANALYST") &&
+                    (q.executionMode === "SEMANTIC" ? (
+                      <Link className="button" to="/semantic">
+                        {english
+                          ? "Open the latest semantic model"
+                          : "Mở mô hình ngữ nghĩa mới nhất"}
+                      </Link>
+                    ) : (
+                      <Button
+                        onClick={() => rerun.mutate()}
+                        disabled={rerun.isPending || q.status === "RUNNING"}
+                      >
+                        {english
+                          ? "Rerun with the latest version"
+                          : "Chạy lại theo phiên bản mới nhất"}
+                      </Button>
+                    ))}
+                </div>
+              </Notice>
+            )}
             {q.error && (
               <ErrorState
                 error={Object.assign(new Error(q.error.message), {

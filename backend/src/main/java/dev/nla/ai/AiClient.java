@@ -30,7 +30,7 @@ public class AiClient {
    * compiler (T-6.1.1 ↔ T-6.1.2), which turns a stage definition into a guarded SELECT.
    */
   public Map<String, Object> invoke(String path, Map<String, Object> request, int timeoutSeconds) {
-    if (!Set.of("model-provider/status", "transform-plan").contains(path))
+    if (!Set.of("model-provider/status", "transform-plan", "diagnostics").contains(path))
       throw ApiException.bad("Private capability không hợp lệ.");
     String base = env.getProperty("PYTHON_AI_URL", "");
     String token = env.getProperty("PYTHON_AI_TOKEN", "");

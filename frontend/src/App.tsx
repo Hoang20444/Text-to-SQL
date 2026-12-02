@@ -71,6 +71,11 @@ const Quality = lazy(() =>
     default: module.QualityPage,
   })),
 );
+const History = lazy(() =>
+  import("./pages/HistoryPage").then((module) => ({
+    default: module.HistoryPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -82,6 +87,7 @@ export function AppRoutes() {
           <Route path="query" element={<Query />} />
           <Route path="query/:id" element={<Result />} />
           <Route path="query/:id/:tab" element={<Result />} />
+          <Route path="history" element={<History />} />
           <Route path="evaluation" element={<Evaluation />} />
           <Route path="evaluation/results/:resultId" element={<Evaluation />} />
           <Route path="ingestion" element={<Ingestion />} />
