@@ -4100,6 +4100,91 @@ summary {
 .chart-main {
   min-width: 0;
 }
+.visualization .chart-canvas {
+  padding: 10px 4px 6px;
+  border: 1px solid #e1eaf8;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #f8fbff, #fff 42%);
+}
+.chart-header h3 svg,
+.chart-inspector h3 svg {
+  margin-inline-end: 6px;
+  color: var(--blue);
+  vertical-align: middle;
+}
+.chart-tooltip {
+  min-width: 145px;
+  max-width: 270px;
+  padding: 10px 12px;
+  color: #172953;
+  background: #fff;
+  border: 1px solid #dce7f8;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #193d7226;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.chart-tooltip div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+.chart-tooltip div strong {
+  font-variant-numeric: tabular-nums;
+}
+.chart-legend {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.chart-footer,
+.chart-preview > .inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chart-preview {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.chart-preview > div + div {
+  margin-top: 12px;
+}
+.chart-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  margin: 0;
+  font-size: 12px;
+}
+.chart-facts dt {
+  color: var(--muted);
+}
+.chart-facts dd {
+  font-weight: 600;
+  margin: 0;
+}
 .chart-header {
   display: flex;
   align-items: center;
@@ -5025,4 +5110,22 @@ summary {
   .semantic-run-summary {
     justify-content: flex-start;
   }
+}
+
+.follow-up-composer {
+  display: grid;
+  gap: 10px;
+}
+.follow-up-composer .field textarea {
+  width: 100%;
+  resize: vertical;
+}
+.follow-up-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.follow-up-footer small {
+  color: var(--muted);
 }

@@ -23,3 +23,10 @@ Commit `feat(frontend): bring sprint 3 semantic workbench to develop`.
 - Build TypeScript và Vite đạt. Module dùng Wren Engine gián tiếp qua Java và Python hiện hữu. Không thêm fork hoặc runtime MCP Toolbox vào repo này.
 
 - PASS 106 test frontend ở nhánh phát triển.
+## 2026-12-02 13:20 UTC+07 · Sprint 4 · Frontend · module/hoang-sprint-03-04
+
+Commit `feat(frontend): connect sprint 4 knowledge and analytics results`.
+
+- T-4.1.3 đến T-4.3.1: port AI Knowledge, follow-up, sáu tab kết quả, chart controls từ repo gốc. Java nhận mã truy vấn trước thay vì yêu cầu FE tự ghép câu hỏi.
+- Dữ liệu biểu đồ lấy từ snapshot Java. Hỗ trợ trục thời gian, tooltip giữ chính xác DECIMAL/BIGINT, xem trước bảng, xuất SVG và cỡ trang theo viewport.
+- PASS 111 test, build và Prettier. Nhật ký lần trước đã kiểm browser ba độ rộng với Chinook. Đợt này cần xác nhận ghép nhánh và chạy lại smoke.

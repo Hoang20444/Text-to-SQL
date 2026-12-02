@@ -46,6 +46,11 @@ const SemanticWorkbench = lazy(() =>
     default: module.SemanticWorkbenchPage,
   })),
 );
+const Knowledge = lazy(() =>
+  import("./pages/KnowledgePage").then((module) => ({
+    default: module.KnowledgePage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -64,6 +69,7 @@ export function AppRoutes() {
           <Route path="catalog/:section" element={<Catalog />} />
           <Route path="catalog/:section/:itemId" element={<Catalog />} />
           <Route path="warehouses" element={<Warehouses />} />
+          <Route path="knowledge" element={<Knowledge />} />
           <Route path="semantic" element={<SemanticWorkbench />} />
           <Route path="settings" element={<Settings />} />
           <Route

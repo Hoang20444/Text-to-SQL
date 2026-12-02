@@ -18,7 +18,130 @@ import {
   type WarehouseSelection,
 } from "./warehouseSelection";
 const en: Record<string, string> = {
+  "Không thể hoàn tất đăng nhập OIDC. Kiểm tra cấu hình và thử lại.":
+    "Could not complete sign-in. Check the OIDC configuration and retry.",
+  "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.":
+    "Your session expired. Sign in again.",
+  "Đang xử lý…": "Processing…",
+  "Quay lại truy vấn": "Back to query",
+  "Chạy lại truy vấn": "Rerun query",
+  "Lưu kết quả": "Save result",
+  "Đang xuất…": "Exporting…",
+  "Xuất CSV": "Export CSV",
+  "Nguồn truy vấn": "Query source",
+  "Nguồn dữ liệu truy vấn": "Query data source",
+  "Cơ chế xử lý / model": "Execution mode / model",
+  "Phiên bản ngữ nghĩa": "Semantic version",
+  "Phiên bản schema": "Schema version",
+  "Thời gian xử lý": "Processing time",
+  "Thời gian tạo": "Created at",
+  "Tổng quan": "Overview",
+  "Dữ liệu": "Data",
+  "Biểu đồ": "Chart",
+  "Giải thích": "Explanation",
+  "Thông tin kỹ thuật": "Technical details",
+  "Điều hướng nội dung": "Content navigation",
+  "Chọn các chuỗi khác nhau và tách cột trục X khỏi chuỗi số.":
+    "Select distinct series and an X-axis separate from those series.",
   "Kho dữ liệu": "Warehouses",
+  "Chạy thử theo chiều": "Group by dimension",
+  "Các câu hỏi liên quan được gửi làm ngữ cảnh; dòng kết quả và SQL trước đó không được gửi lại.":
+    "Related questions are sent as context. Previous result rows and SQL are excluded.",
+  Gửi: "Send",
+  "Bảng kết quả": "Result table",
+  "Kết quả truy vấn": "Query result",
+  "Kết quả phân tích": "Analysis result",
+  Số: "Number",
+  "Cột nhóm": "Grouped bar",
+  Đường: "Line",
+  "Diện tích": "Area",
+  Tròn: "Pie",
+  "Biểu đồ không đúng định dạng hoặc nằm ngoài danh sách hỗ trợ.":
+    "This chart format is invalid or unsupported.",
+  "Không có dữ liệu để vẽ biểu đồ.": "There is no data to chart.",
+  "Biểu đồ tham chiếu cột không tồn tại hoặc không phải số.":
+    "The chart references a missing or nonnumeric column.",
+  "Biểu đồ số cần đúng một giá trị.": "A number card needs exactly one value.",
+  "Thiếu cột trục X hợp lệ.": "Select a valid X-axis column.",
+  "Biểu đồ tròn cần một chuỗi số không âm.":
+    "A pie chart needs one nonnegative numeric series.",
+  "Biểu đồ tròn cần ít nhất một giá trị lớn hơn 0.":
+    "A pie chart needs at least one positive value.",
+  "Biểu đồ tròn hỗ trợ tối đa 40 nhóm. Hãy dùng biểu đồ cột.":
+    "Pie charts support up to 40 groups. Use a bar chart for more.",
+  "Các chuỗi đã chọn chỉ chứa giá trị trống.":
+    "The selected series contain only null values.",
+  "Biểu đồ xu hướng cần cột thời gian.": "A trend chart needs a time column.",
+  "Chỉ ghép chuỗi khi đã xác định cùng đơn vị cho mọi chỉ số.":
+    "Combine only series with a known shared unit.",
+  "Giá trị quá lớn để vẽ chính xác; xem bảng để giữ nguyên độ chính xác.":
+    "The value is too large to plot accurately. Use the table for full precision.",
+  "Chưa có biểu đồ để tải.": "There is no chart to download.",
+  "Toàn màn hình": "Fullscreen",
+  "Trình duyệt không cho phép chế độ toàn màn hình.":
+    "The browser did not allow fullscreen.",
+  "Loại hiển thị": "Display type",
+  "Giá trị trả về từ warehouse": "Value returned by the warehouse",
+  "Sao chép giá trị gốc": "Copy original value",
+  "Dòng trên biểu đồ": "Rows shown",
+  "Kết quả đã được giới hạn": "Result is capped",
+  "Phạm vi biểu đồ": "Chart range",
+  "Nhóm trước": "Previous groups",
+  "Nhóm sau": "Next groups",
+  "Ẩn bảng xem trước": "Hide data preview",
+  "Xem dữ liệu biểu đồ": "View chart data",
+  "Tải biểu đồ SVG": "Download chart SVG",
+  "Thiết lập biểu đồ": "Chart settings",
+  "Cột trục X": "X-axis column",
+  "Chọn trục phân tích": "Select an axis",
+  "Chuỗi dữ liệu": "Series",
+  "Đơn vị khác hoặc chưa được xác định": "Different or unknown unit",
+  "Nhiều chuỗi chỉ hiển thị cùng nhau khi có cùng đơn vị.":
+    "Multiple series can share a chart when they have the same unit.",
+  "Số dòng kết quả": "Result rows",
+  "Quản lý chỉ mục và ví dụ truy vấn của dataset đang chọn.":
+    "Manage the index and query examples for the selected dataset.",
+  "Trạng thái chỉ mục": "Index status",
+  "Mục metadata": "Metadata items",
+  "Ví dụ đã duyệt": "Approved examples",
+  "Chỉ mục của dataset": "Dataset index",
+  "Lập lại chỉ mục": "Reindex",
+  "Dataset chưa có chỉ mục.": "This dataset has no index.",
+  "Cấu trúc hoặc ngữ nghĩa đã đổi. Hãy lập lại chỉ mục.":
+    "The schema or business definitions changed. Reindex this dataset.",
+  "Lần chạy gần nhất": "Latest run",
+  "ví dụ đã lập chỉ mục": "indexed examples",
+  "Tra cứu ngữ cảnh": "Look up context",
+  "Câu hỏi cần phân tích": "Question to analyze",
+  "Không tìm thấy ngữ cảnh phù hợp": "No relevant context found",
+  "Thư viện ví dụ": "Example library",
+  "Tìm câu hỏi mẫu": "Search example questions",
+  "Từ mô hình ngữ nghĩa": "From the semantic model",
+  "Xóa ví dụ": "Delete example",
+  "Xóa ví dụ đã duyệt?": "Delete the approved example?",
+  "Ví dụ sẽ bị xóa khỏi thư viện và chỉ mục của dataset.":
+    "The example will be removed from the dataset library and index.",
+  "Duyệt vào tri thức": "Approve as example",
+  "Dùng câu hỏi và SQL này làm ví dụ cho lần truy vấn sau?":
+    "Use this question and SQL as an example for future queries?",
+  "Đã duyệt và cập nhật chỉ mục.": "The example was approved and indexed.",
+  "Đã duyệt. Ví dụ sẽ có trong lần lập lại chỉ mục tiếp theo.":
+    "The example was approved. It will be added during the next reindex.",
+  "Đang tải câu hỏi trước để tạo ngữ cảnh tiếp nối…":
+    "Loading the previous question to build follow-up context…",
+  "Câu hỏi trước trong luồng tiếp nối": "Previous question in this follow-up",
+  "Đang tải câu hỏi trước…": "Loading the previous question…",
+  "Đặt câu hỏi tiếp theo": "Ask a follow-up question",
+  "Bạn cần quyền ANALYST để tiếp tục truy vấn.":
+    "You need the ANALYST role to continue querying.",
+  "Chỉ có thể hỏi tiếp từ truy vấn đã chạy thành công.":
+    "You can only continue from a successful query.",
+  "Ngữ cảnh câu hỏi vượt giới hạn 1000 ký tự. Hãy rút gọn câu hỏi tiếp theo.":
+    "The combined question context exceeds the 1000-character limit. Shorten the follow-up question.",
+  "Đặt câu hỏi tiếp theo từ ngữ cảnh này": "Ask a follow-up using this context",
+  "Model nhận câu hỏi trước và câu hỏi mới; các dòng kết quả không được tự động gửi lại.":
+    "The model receives the previous and new questions; result rows are not sent automatically.",
+  "Tiếp tục": "Continue",
   "Trang chủ": "Home",
   "Truy vấn": "Query",
   "Lịch sử truy vấn": "Query history",
@@ -36,10 +159,6 @@ const en: Record<string, string> = {
   "Thử lại": "Retry",
   "Đang tải dữ liệu…": "Loading data…",
   "Đăng nhập": "Sign in",
-  "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.":
-    "Your session expired. Sign in again.",
-  "Không thể hoàn tất đăng nhập OIDC. Kiểm tra cấu hình và thử lại.":
-    "Could not complete sign-in. Check the OIDC configuration and retry.",
   "Chưa đăng nhập": "Not signed in",
   "Đăng xuất": "Sign out",
   "Áp dụng": "Apply",

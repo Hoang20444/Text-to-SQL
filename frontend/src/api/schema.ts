@@ -63,6 +63,7 @@ export const QueryRequestSchema = z
       ),
     mode: ModeSchema.optional(),
     providerId: id.optional(),
+    followUpQueryId: id.max(200).optional(),
   })
   .refine(
     (value) => !value.providerId || value.mode === "API",
@@ -160,6 +161,7 @@ export const QueryStatusSchema = z.enum([
 ]);
 export const QuerySummarySchema = z.object({
   queryId: id,
+  followUpQueryId: id.nullable().optional(),
   provider: ProviderSnapshotSchema.nullable().default(null),
   correlationId: id,
   warehouseId: id,

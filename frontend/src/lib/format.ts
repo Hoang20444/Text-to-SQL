@@ -27,7 +27,11 @@ export function formatDuration(value: number | null | undefined) {
       ? `${value} ms`
       : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value / 1000)} s`;
 }
-export function formatValue(value: unknown, column?: Column): string {
+export function formatValue(
+  value: unknown,
+  column?: Column,
+  locale = "vi-VN",
+): string {
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "boolean") return value ? "true" : "false";
   // Group decimal strings without conversion to floating point, preserving all significant digits.
@@ -38,13 +42,19 @@ export function formatValue(value: unknown, column?: Column): string {
     /^-?\d+(\.\d+)?$/.test(value)
   ) {
     const [integer, decimal] = value.split(".");
-    const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return grouped + (decimal !== undefined ? "," + decimal : "");
+    const formatter = new Intl.NumberFormat(locale);
+    const decimalSeparator =
+      formatter.formatToParts(0.1).find((part) => part.type === "decimal")
+        ?.value ?? ".";
+    return (
+      formatter.format(integer === "-0" ? -0 : BigInt(integer)) +
+      (decimal !== undefined ? decimalSeparator + decimal : "")
+    );
   }
   if (column?.dataType === "TIMESTAMP" && typeof value === "string")
-    return formatDate(value);
+    return formatDate(value, locale);
   if (typeof value === "number")
-    return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 12 }).format(
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 12 }).format(
       value,
     );
   return String(value);
