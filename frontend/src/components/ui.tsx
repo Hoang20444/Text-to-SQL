@@ -867,7 +867,7 @@ export function AsyncSelect<T>({
         >
           <input
             autoFocus
-            aria-label={`${t("Tìm kiếm")} · ${label}`}
+            aria-label={`${t("Tìm")} ${label}`}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
