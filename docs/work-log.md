@@ -37,3 +37,11 @@ Commit `feat(frontend): connect sprint 5 ingestion to upstream Java APIs`.
 
 - T-5.1.3, T-5.2.3, T-5.3.3: dùng luồng nguồn, nạp file từ repo gốc và giữ contract/role của Hoàng. Java xác thực trước khi nạp; UI dùng nội dung upload, metadata và các trạng thái thật.
 - PASS build và 118 test FE. Browser đã đi qua upload CSV, mapping, nạp 2 dòng và xuất hiện hành động mở dataset trên kho thử PostgreSQL. Kiểm chứng riêng các bước SQL và phân quyền sẽ ghi theo kết quả thực.
+
+## 2026-12-02 13:22 UTC+07 · Sprint 6 · FE/BE integration · module/hoang-sprint-06
+
+Commit `feat(frontend): connect sprint 6 pipelines, quality and query admission`.
+
+- T-6.1.3, T-6.2.3, T-6.3.3: port pipeline bốn bước, lịch sử và sáu loại quy tắc từ repo gốc. Hủy chờ dùng AbortController. Backend có thể tiếp tục chạy nếu đã nhận yêu cầu đồng bộ.
+- Nối riêng API kiểm tra namespace của processing writer và timestamp của từng bước. Dùng quy trình Java của PR #18 cho transaction, idempotency và kiểm tra dữ liệu.
+- PASS 142 test/build FE và 8 test Java tích hợp admission, pipeline và quality trên tập kho PostgreSQL/MySQL/SQL Server. Chưa chạy lại mọi luồng UI bằng browser thật ở Sprint 6.

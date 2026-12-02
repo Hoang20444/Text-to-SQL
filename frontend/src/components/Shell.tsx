@@ -7,6 +7,7 @@ import {
   CloudUpload,
   Database,
   GitBranch,
+  Shield,
   BrainCircuit,
   Table2,
   Home,
@@ -40,6 +41,8 @@ export const navigation = [
   { to: "/monitoring", label: "Giám sát", icon: Activity },
   { to: "/semantic", label: "Ngữ nghĩa nghiệp vụ", icon: GitBranch },
   { to: "/knowledge", label: "Tri thức AI", icon: BrainCircuit },
+  { to: "/pipelines", label: "Pipelines dữ liệu", icon: GitBranch },
+  { to: "/quality", label: "Chất lượng dữ liệu", icon: Shield },
   { to: "/settings", label: "Cài đặt", icon: Settings },
 ];
 export function Shell() {

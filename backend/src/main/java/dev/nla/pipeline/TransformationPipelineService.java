@@ -102,8 +102,11 @@ public final class TransformationPipelineService {
                   + " commit có thể chưa xác định.",
               Json.obj("outcomeUnknown", true)));
       for (var stage : Json.objects(run.get("stages"))) {
-        if (Set.of("RUNNING", "PENDING").contains(Json.str(stage, "status"))) {
+        if ("RUNNING".equals(stage.get("status"))) {
           stage.put("status", "FAILED");
+          stage.put("completedAt", run.get("completedAt"));
+        } else if ("PENDING".equals(stage.get("status"))) {
+          stage.put("status", "SKIPPED");
         }
       }
       persist(run);
@@ -340,35 +343,42 @@ public final class TransformationPipelineService {
         .orElseThrow(() -> ApiException.bad("Bảng nguồn không nằm trong allowlist của dataset."));
   }
 
+  public Map<String, Object> targetNamespaces(String warehouseId) {
+    var warehouse = store.warehouse(warehouseId);
+    return Json.obj("warehouseId", warehouseId, "namespaces", targetNamespaces(warehouse));
+  }
+
   private Map<String, Object> target(Map<String, Object> definition) {
     var warehouse = store.warehouse(Json.str(definition, "targetWarehouseId"));
+    if (!targetNamespaces(warehouse).contains(definition.get("targetSchema"))) {
+      throw ApiException.bad("Tài khoản xử lý chưa có quyền tạo bảng trong namespace đích.");
+    }
+    return warehouse;
+  }
+
+  private List<String> targetNamespaces(Map<String, Object> warehouse) {
     if (!"ACTIVE".equals(warehouse.get("status"))) {
       throw ApiException.bad("Warehouse đích chưa hoạt động.");
     }
-    // The processing account (ingestion writer, US-5.2 AC2) must really be allowed to create here.
     String id = Json.str(warehouse, "warehouseId");
     String username = store.ingestionUsername(id);
     String reference = store.ingestionCredential(id);
-    if (username == null || username.isBlank() || reference == null || reference.isBlank())
+    if (username == null || username.isBlank() || reference == null || reference.isBlank()) {
       throw ApiException.bad("Warehouse đích chưa cấu hình tài khoản xử lý (ingestion writer).");
-    var writer = new java.util.LinkedHashMap<>(warehouse);
+    }
+    var writer = new LinkedHashMap<>(warehouse);
     writer.put("username", username);
     if ("MYSQL".equals(warehouse.get("engine"))) writer.put("database", "information_schema");
-    List<String> namespaces;
     try (var connection =
         adapters.get(writer).connectForWrite(writer, adapters.password(reference))) {
-      namespaces =
-          dev.nla.warehouse.WriterNamespaces.creatable(connection, Json.str(warehouse, "engine"));
+      return dev.nla.warehouse.WriterNamespaces.creatable(
+          connection, Json.str(warehouse, "engine"));
     } catch (java.sql.SQLException e) {
       throw new ApiException(
           HttpStatus.SERVICE_UNAVAILABLE,
           "WAREHOUSE_CONNECTION_ERROR",
           "Không kiểm tra được quyền của tài khoản xử lý trên warehouse đích.");
     }
-    if (!namespaces.contains(definition.get("targetSchema"))) {
-      throw ApiException.bad("Tài khoản xử lý chưa có quyền tạo bảng trong namespace đích.");
-    }
-    return warehouse;
   }
 
   private Map<String, Object> writer(
@@ -668,7 +678,19 @@ public final class TransformationPipelineService {
             null,
             "stages",
             LAYERS.stream()
-                .map(layer -> Json.obj("name", layer, "status", "PENDING", "rowsWritten", 0))
+                .map(
+                    layer ->
+                        Json.obj(
+                            "name",
+                            layer,
+                            "status",
+                            "PENDING",
+                            "rowsWritten",
+                            0,
+                            "startedAt",
+                            null,
+                            "completedAt",
+                            null))
                 .toList(),
             "createdTables",
             new ArrayList<>(),
@@ -816,6 +838,7 @@ public final class TransformationPipelineService {
             check(definition, revision, deadline);
             var stage = stages.get(index);
             stage.put("status", "RUNNING");
+            stage.put("startedAt", Instant.now().toString());
             persist(run);
             int timeout =
                 Math.min(
@@ -877,6 +900,7 @@ public final class TransformationPipelineService {
             }
             stage.put("status", "SUCCESS");
             stage.put("rowsWritten", data.get("rowCount"));
+            stage.put("completedAt", Instant.now().toString());
             persist(run);
           }
           check(definition, revision, deadline);
@@ -899,6 +923,9 @@ public final class TransformationPipelineService {
               if (Set.of("SUCCESS", "RUNNING").contains(Json.str(stage, "status"))) {
                 stage.put("status", "ROLLED_BACK");
                 stage.put("rowsWritten", 0);
+                if (stage.get("completedAt") == null) {
+                  stage.put("completedAt", Instant.now().toString());
+                }
               }
             }
           }
@@ -961,6 +988,7 @@ public final class TransformationPipelineService {
       for (var stage : Json.objects(run.get("stages"))) {
         if ("RUNNING".equals(stage.get("status"))) {
           stage.put("status", "FAILED");
+          stage.put("completedAt", run.get("completedAt"));
         }
         if ("PENDING".equals(stage.get("status"))) {
           stage.put("status", "SKIPPED");
