@@ -51,6 +51,16 @@ const Knowledge = lazy(() =>
     default: module.KnowledgePage,
   })),
 );
+const Ingestion = lazy(() =>
+  import("./pages/IngestionPage").then((module) => ({
+    default: module.IngestionPage,
+  })),
+);
+const SqlImport = lazy(() =>
+  import("./pages/SqlImportPage").then((module) => ({
+    default: module.SqlImportPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -64,6 +74,9 @@ export function AppRoutes() {
           <Route path="query/:id/:tab" element={<Result />} />
           <Route path="evaluation" element={<Evaluation />} />
           <Route path="evaluation/results/:resultId" element={<Evaluation />} />
+          <Route path="ingestion" element={<Ingestion />} />
+          <Route path="import/sql" element={<SqlImport />} />
+          <Route path="import/sql/:runId" element={<SqlImport />} />
           <Route path="monitoring" element={<Monitoring />} />
           <Route path="catalog" element={<Catalog />} />
           <Route path="catalog/:section" element={<Catalog />} />
