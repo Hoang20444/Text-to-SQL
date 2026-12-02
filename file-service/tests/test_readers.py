@@ -229,3 +229,31 @@ def test_nested_json_numbers_and_limits():
         canonical({"large": "a" * 17000})
     with pytest.raises(InvalidFile):
         canonical({"value": Decimal("NaN")})
+
+
+def test_oversized_upload_returns_413_and_recovers_diagnostics_slots(monkeypatch):
+    token = "file-service-test-token-at-least-32-chars"
+    monkeypatch.setenv("FILE_SERVICE_TOKEN", token)
+    monkeypatch.setattr(file_app, "MAX_UPLOAD", 1024)
+    auth = {"Authorization": f"Bearer {token}"}
+
+    with TestClient(app) as client:
+        oversized = client.post(
+            "/internal/v1/parse",
+            files={"file": ("big.csv", b"a,b\n" + (b"1,2\n" * 400), "text/csv")},
+            headers=auth,
+        )
+        assert oversized.status_code == 413
+
+        empty = client.post(
+            "/internal/v1/parse",
+            files={"file": ("empty.csv", b"", "text/csv")},
+            headers=auth,
+        )
+        assert empty.status_code == 422
+
+        diag = client.get("/internal/v1/diagnostics", headers=auth)
+        assert diag.status_code == 200
+        body = diag.json()
+        assert body["activeJobs"] == 0
+        assert body["availableSlots"] == file_app.MAX_CONCURRENT
