@@ -18,7 +18,7 @@ import httpx
 import sqlglot
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
@@ -140,12 +140,54 @@ class Series(Strict):
     label: str = Field(min_length=1, max_length=500)
 
 
+CHART_TYPES = (
+    "table",
+    "number",
+    "bar",
+    "grouped-bar",
+    "line",
+    "area",
+    "pie",
+    "column",
+    "donut",
+    "stacked-bar",
+    "scatter",
+    "histogram",
+    "heatmap",
+    "bubble",
+    "combo",
+    "treemap",
+    "waterfall",
+    "pareto",
+    "box",
+    "funnel",
+    "bump",
+    "candlestick",
+    "anomaly",
+    "calendar",
+)
+
+
 class Chart(Strict):
     type: str = Field(min_length=1, max_length=40)
     title: str = Field(default="Kết quả truy vấn", max_length=500)
     x: str | None = Field(default=None, max_length=256)
     series: list[Series] = Field(default_factory=list, max_length=50)
     reason: str | None = Field(default=None, max_length=1000)
+    group: str | None = Field(default=None, min_length=1, max_length=256)
+    order: str | None = Field(default=None, min_length=1, max_length=256)
+    bins: int | None = Field(default=None, ge=2, le=40)
+
+
+def chart_hint(raw: object) -> Chart:
+    """Chart metadata can fall back without weakening any SQL checks."""
+    try:
+        chart = Chart.model_validate(raw)
+        if chart.type in CHART_TYPES:
+            return chart
+    except ValidationError:
+        pass
+    return Chart(type="table")
 
 
 class Candidate(Strict):
@@ -157,6 +199,11 @@ class Candidate(Strict):
     chartRecommendation: Chart
     confidence: float = Field(ge=0, le=1)
     model: str = Field(min_length=1, max_length=500)
+
+    @field_validator("chartRecommendation", mode="before")
+    @classmethod
+    def parse_chart_hint(cls, value: object) -> Chart:
+        return chart_hint(value)
 
 
 class Context(Strict):
@@ -310,7 +357,18 @@ def provider_system_message(request: Input) -> str:
             "specifies a key for ties or grouping, preserve that key even when it is not "
             "displayed. Do not combine different entities sharing the same name or add "
             "unrequested SELECT columns merely to order by the key.",
-            "Use exactly these chart type strings: table, number, bar, grouped-bar, line, area, pie. Chart x and series.column must occur in the SELECT result, not merely in the source schema. chart.x holds the output column name; do not rename a dimension to x merely because the chart field is called x. Keep original dimension output names unless the user requests a rename.",
+            "Allowed chart types: " + ", ".join(CHART_TYPES) + ".",
+            "Prefer number for a scalar, bar or column for a category comparison, line for "
+            "time, and table for raw rows. Use pie/donut only for parts of a whole. "
+            "Suggest advanced charts only if the question and result support them.",
+            "Chart x, group, order, and series.column are exact SELECT output aliases. "
+            "Scatter uses numeric x and y; bubble adds size. Heatmap and bump require a "
+            "separate group; heatmap measure and bump rank are each one series. "
+            "Histogram consumes raw numeric observations; return one observation per row, one series without x, and optionally bins. Box consumes raw observations by group. "
+            "Funnel/waterfall require a separate numeric order. Candlestick needs time x "
+            "and open, high, low, close series in that order; combo uses bar then line.",
+            "Keep original selected dimension names unless requested. Do not add, rename, "
+            "filter, or aggregate SQL outputs merely to satisfy a chart hint; choose table if unsure.",
             "Give every selected aggregate/expression an explicit AS output alias. For a row count, write COUNT(*) AS record_count. Chart series.column and x must exactly match selected output aliases; never reference an alias absent from the SQL.",
             "For physical table queries, selectedMetrics and selectedDimensions must be empty unless an existing semantic definition is actually used. SQL expressions such as COUNT(*) are not metric names.",
             "A user may explicitly ask to aggregate a physical numeric column without a business metric being configured. If the question names that column and an authorized date/grouping column, use those exact physical columns and keep semantic selections empty. Do not decline only because semantic definitions are absent. Do not substitute COUNT or another column for an explicitly requested SUM/AVG; unknown or ambiguous columns still require rejection.",
@@ -341,9 +399,10 @@ _OLLAMA_RESPONSE_SCHEMA = (
     '"assumptions":["<string>"],'
     '"selectedMetrics":["<metric name or empty>"],'
     '"selectedDimensions":["<dimension name or empty>"],'
-    '"chartRecommendation":{"type":"table|number|bar|grouped-bar|line|area|pie",'
+    '"chartRecommendation":{"type":"<allowed chart type>",'
     '"title":"<string>","x":"<output col or null>",'
-    '"series":[{"column":"<output col>","label":"<string>"}],"reason":"<string or null>"},'
+    '"series":[{"column":"<output col>","label":"<string>"}],'
+    '"group":null,"order":null,"bins":null,"reason":null},'
     '"confidence":0.9,"model":"<model name>"} '
     'Or rejection JSON: {"error":"INSUFFICIENT_CONTEXT|UNSUPPORTED_QUESTION|LOW_CONFIDENCE"}.'
 )
@@ -479,15 +538,7 @@ def provider_payload(
     if structured_output():
         schema = Candidate.model_json_schema()
         definitions = schema.pop("$defs", {})
-        definitions["Chart"]["properties"]["type"]["enum"] = [
-            "table",
-            "number",
-            "bar",
-            "grouped-bar",
-            "line",
-            "area",
-            "pie",
-        ]
+        definitions["Chart"]["properties"]["type"]["enum"] = list(CHART_TYPES)
         for field, category in (
             ("selectedMetrics", "metrics"),
             ("selectedDimensions", "dimensions"),
@@ -571,16 +622,6 @@ def validate(
         authorized_tables = [table.model_dump(by_alias=True) for table in authorized_context.tables]
     else:
         authorized_tables = authorized_context["tables"]
-    if candidate.chartRecommendation.type not in {
-        "table",
-        "number",
-        "bar",
-        "grouped-bar",
-        "line",
-        "area",
-        "pie",
-    }:
-        raise Controlled("INVALID_MODEL_RESPONSE", 502)
     if not set(candidate.selectedMetrics) <= {metric["name"] for metric in metrics}:
         raise Controlled("INVALID_MODEL_RESPONSE", 502)
     if not set(candidate.selectedDimensions) <= {dimension["name"] for dimension in dimensions}:
@@ -689,12 +730,11 @@ def validate(
             re.IGNORECASE,
         )
     }
-    available_columns.update(output_aliases)
+    available_columns = {column.casefold() for column in available_columns} | output_aliases
     chart = candidate.chartRecommendation
-    if chart.x is not None and chart.x not in available_columns:
-        raise Controlled("INVALID_MODEL_RESPONSE", 502)
-    if any(series.column not in available_columns for series in chart.series):
-        raise Controlled("INVALID_MODEL_RESPONSE", 502)
+    refs = [chart.x, chart.group, chart.order, *(series.column for series in chart.series)]
+    if any(ref is not None and ref.casefold() not in available_columns for ref in refs):
+        candidate.chartRecommendation = Chart(type="table")
     if candidate.confidence < 0.5:
         raise Controlled("LOW_CONFIDENCE")
     return candidate
@@ -726,7 +766,7 @@ class DeterministicModelClient:
             assumptions=["Deterministic offline: chỉ hỗ trợ câu hỏi mẫu đã khai báo."],
             selectedMetrics=metrics,
             selectedDimensions=dims,
-            chartRecommendation=Chart.model_validate(chart),
+            chartRecommendation=chart_hint(chart),
             confidence=1.0,
             model="deterministic-semantic-examples",
         )
@@ -1151,7 +1191,7 @@ class OpenAICompatibleModelClient:
         async def checked(body: dict[str, Any]) -> Candidate:
             obj, model = await provider_json(body, provider)
             try:
-                candidate = Candidate.model_validate(obj)
+                candidate = Candidate.model_validate({"chartRecommendation": None, **obj})
             except ValidationError:
                 raise Controlled("INVALID_MODEL_RESPONSE", 502) from None
             candidate.model = model

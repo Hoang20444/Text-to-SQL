@@ -50,7 +50,7 @@ Khi `/internal/v1/text-to-sql` chạy ở chế độ LLM (`API` / `AUTO`), ứn
 ## 5. Tiếng Việt không dấu, hỏi nối tiếp & căn chỉnh `chartRecommendation` (`T-4.2.1`, `T-4.3.3`)
 
 - **Hỏi nối tiếp (Follow-up context)**: Hỗ trợ chuỗi câu hỏi dạng `"Previous question context: <câu trước>\nFollow-up question: <câu tiếp theo>"` (tối đa 1000 ký tự). `SemanticContextSelector` lọc nhãn tiền tố để giữ đủ bảng/chỉ số của câu trước lẫn yêu cầu nối tiếp cùng toàn bộ bảng cầu nối khóa ngoại ngắn nhất, và hỗ trợ đối chiếu tiếng Việt không dấu.
-- **Căn chỉnh biểu đồ (`chartRecommendation`)**: Prompt và bộ kiểm định yêu cầu `chartRecommendation.type` thuộc `table | number | bar | grouped-bar | line | area | pie`, đồng thời mọi tên cột ở `x` và `series[].column` phải khớp chính xác với alias trong kết quả `SELECT`.
+- **Căn chỉnh biểu đồ (`chartRecommendation`)** dùng [ChartSpec](domain.md#chartspec). Prompt yêu cầu `x`, `group`, `order` và `series[].column` khớp tên cột đầu ra. Java kiểm tra các alias và cột thật trước khi lưu biểu đồ, còn giao diện xác nhận điều kiện tính toán của từng kiểu trên snapshot.
 
 ## 6. 4-layer transformation pipeline compiler (`T-6.1.1`)
 

@@ -632,7 +632,7 @@ def test_structured_grammar_restricts_chart_and_semantic_reference_names(client,
 
     import httpx
 
-    from app import app
+    from app import CHART_TYPES, app
 
     monkeypatch.setenv("LLM_STRUCTURED_OUTPUT", "true")
     captured = []
@@ -649,15 +649,8 @@ def test_structured_grammar_restricts_chart_and_semantic_reference_names(client,
     app.state.provider_transport = httpx.MockTransport(provider)
     assert post(client).status_code == 200
     schema = captured[0]["response_format"]["json_schema"]["schema"]
-    assert schema["$defs"]["Chart"]["properties"]["type"]["enum"] == [
-        "table",
-        "number",
-        "bar",
-        "grouped-bar",
-        "line",
-        "area",
-        "pie",
-    ]
+    assert schema["$defs"]["Chart"]["properties"]["type"]["enum"] == list(CHART_TYPES)
+    assert {"group", "order", "bins"} <= schema["$defs"]["Chart"]["properties"].keys()
     assert schema["anyOf"][0]["properties"]["selectedMetrics"]["maxItems"] == 0
     assert schema["anyOf"][0]["properties"]["selectedDimensions"]["maxItems"] == 0
 
@@ -689,3 +682,58 @@ def test_alias_correction_receives_exact_missing_chart_reference_and_outputs(cli
     diagnostic = calls[1]["messages"][-1]["content"]
     assert 'Actual selected output names: ["x", "average_temperature"]' in diagnostic
     assert 'Missing chart references: ["station"]' in diagnostic
+
+
+@pytest.mark.parametrize(
+    ("hint", "expected_type"),
+    [
+        (
+            {
+                "type": "histogram",
+                "bins": 12,
+                "series": [{"column": "temperature", "label": "Temperature"}],
+            },
+            "histogram",
+        ),
+        (
+            {
+                "type": "heatmap",
+                "x": "station",
+                "group": "missing",
+                "series": [{"column": "temperature", "label": "Temperature"}],
+            },
+            "table",
+        ),
+        ({"type": "histogram", "bins": 42}, "table"),
+        ({"type": "unknown"}, "table"),
+    ],
+)
+def test_extended_chart_hints_do_not_retry_valid_sql(client, hint, expected_type):
+    import httpx
+
+    from app import app
+
+    calls = []
+    sql = "SELECT station, temperature FROM analytics.observations"
+
+    def provider(request):
+        calls.append(request)
+        return httpx.Response(200, json=answer(sql, hint))
+
+    app.state.provider_transport = httpx.MockTransport(provider)
+    body = request_body()
+    body["question"] = "Show temperature readings in observations"
+    response = client.post(
+        "/internal/v1/text-to-sql",
+        json=body,
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "X-Correlation-ID": body["correlationId"],
+            "X-Execution-Mode": "API",
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["sql"] == sql
+    assert payload["chartRecommendation"]["type"] == expected_type
+    assert len(calls) == 1

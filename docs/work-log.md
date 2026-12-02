@@ -1,5 +1,11 @@
 # Nhật ký triển khai
 
+## 2026-12-02 14:55 UTC+07 · Trực quan hóa · AI · module/analytics-report-and-charts
+
+Commit `feat(ai): validate extended chart hints without changing SQL grain`.
+
+- Python nhận 22 kiểu đồ thị, kiểm metadata độc lập và hướng dẫn prompt về alias, histogram quan sát thô và thứ tự. PASS 148 test Python trong nhóm provider, kiểm ngữ nghĩa và biên bảo vệ. Ollama local qua Java: 22 câu, 13 snapshot, 10 SQL đúng khi rà và 5 đề xuất cùng tên biểu đồ. Structured output bật ở phiên QA; ca sai, từ chối, timeout có trong bảng minh chứng.
+
 ## 2026-12-02 14:55 UTC+07 · Trực quan hóa · Backend · module/analytics-report-and-charts
 
 Commit `feat(backend): validate chart types against result columns`.

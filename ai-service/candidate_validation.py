@@ -207,13 +207,20 @@ def validate_aggregation(sql, dialect, context, chart=None, question=""):
         }
     ast = sqlglot.parse_one(sql, read=read)
     validate_requested_physical_aggregate(ast, context, question)
-    if chart and chart.get("type") != "table":
-        outputs = set(ast.named_selects)
+    # Preserve the established aggregate correction for the baseline chart types. Extended
+    # visualization hints do not supply grain requirements or trigger another model call.
+    legacy = {"number", "bar", "grouped-bar", "line", "area", "pie"}
+    if chart and chart.get("type") in legacy:
+        outputs = {name.casefold() for name in ast.named_selects}
         if "*" not in outputs:
             references = [item.get("column") for item in chart.get("series", [])]
             if chart.get("type") != "number":
                 references.append(chart.get("x"))
-            missing = [reference for reference in references if reference not in outputs]
+            missing = [
+                reference
+                for reference in references
+                if isinstance(reference, str) and reference.casefold() not in outputs
+            ]
             if missing:
                 # A dimension named by the candidate's own chart but absent from
                 # SELECT is a result-grain inconsistency, not a reason to invent
