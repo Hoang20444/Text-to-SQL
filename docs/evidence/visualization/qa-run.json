@@ -138,6 +138,9 @@
         "heatmap",
         "heatmap"
       ],
+      "heatmapCellSelection": true,
+      "heatmapVisibleColumnsAt390": 4,
+      "heatmapColorScaleStable": true,
       "mobile": true
     },
     {
@@ -293,6 +296,7 @@
         "heatmap",
         "heatmap"
       ],
+      "mobileYearScroll": true,
       "mobile": true
     },
     {
@@ -425,12 +429,13 @@
       "suite": "fixtures",
       "kind": "heatmap",
       "name": "heatmap",
-      "rows": 7,
+      "rows": 8,
       "chart": "echarts",
       "series": [
         "heatmap",
         "heatmap"
       ],
+      "heatmapCellSelection": true,
       "mobile": true
     },
     {
@@ -640,6 +645,46 @@
       "zoom": 0,
       "mobileAxes": 1,
       "mobilePlotRatio": 0.8012422360248447,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "calendar",
+      "name": "seattle-calendar",
+      "rows": 366,
+      "chart": "echarts",
+      "series": [
+        "heatmap"
+      ],
+      "calendarWeek": 7,
+      "leapMonth": 29,
+      "leapYear": 366,
+      "scaleStable": true,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "heatmap",
+      "name": "seattle-heatmap",
+      "rows": 84,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "heatmapCellSelection": true,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "box",
+      "name": "seattle-grouped-box",
+      "rows": 368,
+      "chart": "echarts",
+      "series": [
+        "boxplot",
+        "scatter"
+      ],
       "mobile": true
     },
     {

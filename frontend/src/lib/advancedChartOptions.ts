@@ -1,4 +1,10 @@
 import type { EChartsOption } from "echarts";
+import {
+  advancedDateKey,
+  calendarDateKeys,
+  calendarYears,
+  type CalendarWindow,
+} from "./advancedCalendar";
 import type { AdvancedChartData, AdvancedPoint } from "./advancedCharts";
 import { chartNumberScale } from "./chartPoints";
 
@@ -11,6 +17,9 @@ type ChartWords = {
   outliers: string;
   volume: string;
   unavailable: string;
+  modifiedZ: string;
+  observation: string;
+  observedRow: string;
 };
 
 type Formatters = {
@@ -18,6 +27,7 @@ type Formatters = {
   language: "vi" | "en";
   number: (value: number) => string;
   point: (point: AdvancedPoint) => string;
+  sample: (value: string | number) => string;
   values: (point: AdvancedPoint) => readonly string[];
   headers: readonly string[];
   words: ChartWords;
@@ -50,10 +60,6 @@ function html(value: string) {
     .replaceAll(">", "&gt;");
 }
 
-function dateKey(value: number) {
-  return new Date(value).toISOString().slice(0, 10);
-}
-
 function tooltipText(point: AdvancedPoint, format: Formatters) {
   return [
     plain(format.point(point) + (point.series ? ` · ${point.series}` : "")),
@@ -63,11 +69,16 @@ function tooltipText(point: AdvancedPoint, format: Formatters) {
   ].join("\n");
 }
 
-function zoom(xAxisIndex: number[], bottom = 12): EChartsOption["dataZoom"] {
+function zoom(
+  xAxisIndex: number[],
+  bottom = 12,
+  endValue?: number,
+): EChartsOption["dataZoom"] {
   return [
     {
       type: "inside",
       xAxisIndex,
+      ...(endValue !== undefined ? { startValue: 0, endValue } : {}),
       filterMode: "none",
       zoomOnMouseWheel: "ctrl",
       moveOnMouseWheel: false,
@@ -75,6 +86,7 @@ function zoom(xAxisIndex: number[], bottom = 12): EChartsOption["dataZoom"] {
     {
       type: "slider",
       xAxisIndex,
+      ...(endValue !== undefined ? { startValue: 0, endValue } : {}),
       filterMode: "none",
       height: 18,
       bottom,
@@ -97,6 +109,11 @@ const base: EChartsOption = {
 export function buildAdvancedECharts(
   data: AdvancedChartData,
   format: Formatters,
+  settings: {
+    calendarWindow?: CalendarWindow;
+    showBoxSamples?: boolean;
+    compact?: boolean;
+  } = {},
 ): { option: EChartsOption; minHeight: number } {
   const points = data.points;
   const category = points.map(format.point);
@@ -121,7 +138,11 @@ export function buildAdvancedECharts(
   const details = (payload: unknown) => {
     const info = (Array.isArray(payload) ? payload[0] : payload) as
       | {
-          data?: { pointIndex?: number; value?: number[] };
+          data?: {
+            pointIndex?: number;
+            value?: number[];
+            sample?: NonNullable<AdvancedPoint["samples"]>[number];
+          };
           dataIndex?: number;
           seriesType?: string;
         }
@@ -130,11 +151,26 @@ export function buildAdvancedECharts(
     const point = typeof pointIndex === "number" && points[pointIndex];
     if (!point) return "";
     if (data.kind === "box" && info?.seriesType === "scatter") {
-      const observation = info.data?.value?.[1];
-      if (observation === undefined) return "";
-      return `${plain(format.point(point))}
-${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(data.unit)}` : ""}`;
+      const sample = info.data?.sample;
+      if (!sample) return "";
+      return [
+        plain(format.point(point) + (point.series ? ` · ${point.series}` : "")),
+        `${sample.outside ? format.words.outliers : format.words.observation}  ${plain(format.sample(sample.original))}`,
+        `${format.words.observedRow}  ${format.number(sample.row + 1)}`,
+      ].join("\n");
     }
+    const tied =
+      data.kind === "bump"
+        ? points.filter(
+            (candidate) =>
+              candidate.time === point.time &&
+              candidate.values[0] === point.values[0],
+          )
+        : [];
+    if (tied.length > 1)
+      return tied
+        .map((candidate) => tooltipText(candidate, format))
+        .join("\n\n");
     const summary = tooltipText(point, format);
     if (data.kind !== "anomaly") return summary;
     const median = data.baseline!;
@@ -221,8 +257,18 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
               color: ink,
               width: 160,
               overflow: "truncate",
-              formatter: (params) =>
-                `${percentage.format(points[params.dataIndex].values[1])} · ${plain(points[params.dataIndex].label)}`,
+              lineHeight: 17,
+              backgroundColor: "#fff",
+              padding: [2, 5],
+              borderRadius: 4,
+              rich: {
+                count: { fontWeight: 700, color: ink },
+                share: { color: muted },
+              },
+              formatter: ({ dataIndex }) => {
+                const point = points[dataIndex];
+                return `${plain(point.label)}\n{count|${format.number(point.values[0])}}  {share|${percentage.format(point.values[1])}}`;
+              },
             },
             labelLine: { length: 12, lineStyle: { color: "#a5b5cc" } },
             data: points.map((point, pointIndex) => ({
@@ -276,9 +322,14 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
       series: [
         {
           type: "bar",
-          data: points.map(mark),
+          data: points.map((point, index) => ({
+            ...mark(point, index),
+            itemStyle: {
+              color: index < data.paretoLeadingCount! ? blue : "#a4b5cf",
+            },
+          })),
           barMaxWidth: 42,
-          itemStyle: { color: blue, borderRadius: [5, 5, 0, 0] },
+          itemStyle: { borderRadius: [5, 5, 0, 0] },
         },
         {
           type: "line",
@@ -289,8 +340,28 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
           })),
           itemStyle: { color: "#85561c" },
           symbol: "circle",
-          symbolSize: 8,
+          symbolSize: 6,
           lineStyle: { width: 3 },
+          markPoint: {
+            symbol: "diamond",
+            symbolSize: 13,
+            itemStyle: {
+              color: "#85561c",
+              borderColor: "#fff",
+              borderWidth: 2,
+            },
+            label: { show: false },
+            tooltip: { show: false },
+            data: [
+              {
+                name: format.words.eightyPercent,
+                coord: [
+                  data.paretoCrossingIndex!,
+                  points[data.paretoCrossingIndex!].values[1] * 100,
+                ],
+              },
+            ],
+          },
           markLine: {
             symbol: "none",
             silent: true,
@@ -315,33 +386,87 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
   }
 
   if (data.kind === "box") {
-    return result({
-      tooltip,
-      xAxis,
-      yAxis: { ...yAxis, scale: true },
-      series: [
-        {
-          type: "boxplot",
-          boxWidth: [10, 46],
-          data: points.map((point, pointIndex) => ({
+    const nested = points.some((point) => point.series !== undefined);
+    const shades = [...new Set(points.map((point) => point.series))];
+    const visiblePoints = settings.compact ? 4 : 8;
+    const spaced = points.length > visiblePoints;
+    const samples = (outside: boolean) =>
+      points.flatMap((point, pointIndex) =>
+        (point.samples ?? [])
+          .filter((sample) => sample.outside === outside)
+          .map((sample, index) => ({
+            value: [pointIndex, sample.value],
             pointIndex,
-            value: point.values.slice(0, 5),
+            sample,
+            symbolOffset: outside ? [0, 0] : [((index % 7) - 3) * 5.5, 0],
           })),
-          itemStyle: { color: "#dbeaff", borderColor: blue, borderWidth: 2 },
+      );
+    return result(
+      {
+        tooltip,
+        grid: {
+          left: 70,
+          top: 35,
+          bottom: spaced ? 77 : 42,
+          right: 24,
+          containLabel: true,
         },
-        {
-          type: "scatter",
-          symbolSize: 7,
-          data: points.flatMap((point, pointIndex) =>
-            point.values.slice(5).map((value) => ({
-              value: [pointIndex, value],
-              pointIndex,
-            })),
-          ),
-          itemStyle: { color: "#fff0ef", borderColor: red, borderWidth: 1.8 },
+        dataZoom: spaced ? zoom([0], 12, visiblePoints - 1) : undefined,
+        xAxis: {
+          ...xAxis,
+          data: nested
+            ? points.map(
+                (point) =>
+                  `${plain(point.label)}\n${plain(point.series ?? "")}`,
+              )
+            : category,
+          axisLabel: {
+            ...xAxis.axisLabel,
+            width: nested ? 110 : 124,
+            interval: "auto",
+            lineHeight: 16,
+            margin: 12,
+          },
         },
-      ],
-    });
+        yAxis: { ...yAxis, scale: true },
+        series: [
+          {
+            type: "boxplot",
+            boxWidth: [12, 48],
+            data: points.map((point, pointIndex) => {
+              const color = nested
+                ? palette[shades.indexOf(point.series) % palette.length]
+                : blue;
+              return {
+                pointIndex,
+                value: point.values.slice(0, 5),
+                itemStyle: { color: `${color}26`, borderColor: color },
+              };
+            }),
+            itemStyle: { borderWidth: 2 },
+          },
+          {
+            type: "scatter",
+            symbolSize: 7,
+            z: 4,
+            data: samples(true),
+            itemStyle: { color: "#fff0ef", borderColor: red, borderWidth: 1.8 },
+          },
+          ...(settings.showBoxSamples
+            ? [
+                {
+                  type: "scatter" as const,
+                  symbolSize: 5,
+                  z: 3,
+                  data: samples(false),
+                  itemStyle: { color: "#214a83", opacity: 0.45 },
+                },
+              ]
+            : []),
+        ],
+      },
+      nested ? 390 : 350,
+    );
   }
 
   if (data.kind === "bump") {
@@ -438,7 +563,11 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
     const xAxisIndex = hasVolume ? [0, 1] : [0];
     return result(
       {
-        tooltip,
+        tooltip: {
+          ...tooltip,
+          trigger: "axis",
+          axisPointer: { type: "line", snap: true },
+        },
         grid: hasVolume
           ? [
               {
@@ -495,6 +624,7 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
               color0: red,
               borderColor: green,
               borderColor0: red,
+              borderColorDoji: "#617690",
             },
             barMaxWidth: 22,
           },
@@ -510,9 +640,11 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
                     value: point.volume!.value,
                     itemStyle: {
                       color:
-                        point.values[3] >= point.values[0]
+                        point.values[3] > point.values[0]
                           ? "#83c7b8"
-                          : "#ecaaa1",
+                          : point.values[3] < point.values[0]
+                            ? "#ecaaa1"
+                            : "#a8b9cd",
                     },
                   })),
                 },
@@ -610,14 +742,11 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
   }
 
   if (data.kind === "calendar") {
-    const first = dateKey(points[0].time!);
-    const last = dateKey(points.at(-1)!.time!);
-    const firstYear = Number(first.slice(0, 4));
-    const lastYear = Number(last.slice(0, 4));
-    const years = Array.from(
-      { length: lastYear - firstYear + 1 },
-      (_, index) => firstYear + index,
-    );
+    const calendarWindow = settings.calendarWindow;
+    const windows = calendarWindow ? [calendarWindow] : calendarYears(points);
+    const detailed = Boolean(calendarWindow && calendarWindow.view !== "year");
+    const rowHeight =
+      calendarWindow?.view === "week" ? 111 : detailed ? 237 : 177;
     const observed = points
       .filter(({ missing }) => !missing)
       .map(({ values }) => values[0]);
@@ -626,6 +755,7 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
     const crossingZero = min < 0 && max > 0;
     const extent = Math.max(Math.abs(min), Math.abs(max));
     const scalePosition = {
+      seriesIndex: windows.map((_, index) => index),
       dimension: 1,
       orient: "horizontal" as const,
       left: "center",
@@ -634,33 +764,38 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
     return result(
       {
         tooltip,
-        calendar: years.map((year, index) => ({
-          range: [
-            year === firstYear
-              ? first
-              : `${String(year).padStart(4, "0")}-01-01`,
-            year === lastYear ? last : `${String(year).padStart(4, "0")}-12-31`,
-          ],
-          top: 34 + index * 130,
-          left: 57,
-          right: 28,
-          cellSize: ["auto", 14],
+        calendar: windows.map(({ range, view }, index) => ({
+          range,
+          orient: view === "year" ? "horizontal" : "vertical",
+          top: (view === "year" ? 54 : 34) + index * rowHeight,
+          left: view === "year" ? 39 : "10%",
+          right: view === "year" ? 28 : "10%",
+          cellSize: ["auto", view === "week" ? 40 : view === "month" ? 28 : 15],
           itemStyle: { color: "#edf1f7", borderColor: "#fff", borderWidth: 2 },
           splitLine: { show: false },
           dayLabel: {
             firstDay: 1,
+            position: "start",
             nameMap:
               format.language === "vi"
                 ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
                 : "en",
           },
           monthLabel: {
+            show: view === "year",
             nameMap:
               format.language === "vi"
                 ? Array.from({ length: 12 }, (_, month) => `T${month + 1}`)
                 : "en",
           },
-          yearLabel: { color: muted, margin: 24 },
+          yearLabel: {
+            show: view === "year",
+            position: "top",
+            color: ink,
+            margin: 33,
+            fontSize: 14,
+            fontWeight: 700,
+          },
         })),
         visualMap:
           min === max
@@ -689,24 +824,47 @@ ${format.words.outliers}  ${format.number(observation)}${data.unit ? ` ${plain(d
                 ],
                 formatter: (value) => format.number(Number(value)),
               },
-        series: years.map((year, calendarIndex) => ({
-          type: "heatmap",
-          coordinateSystem: "calendar",
-          calendarIndex,
-          data: points.flatMap((point, pointIndex) => {
-            const key = dateKey(point.time!);
-            return Number(key.slice(0, 4)) === year && !point.missing
-              ? [
-                  {
-                    value: [key, point.values[0]],
-                    pointIndex,
+        series: [
+          ...windows.map(({ range: [first, last] }, calendarIndex) => ({
+            type: "heatmap" as const,
+            coordinateSystem: "calendar" as const,
+            calendarIndex,
+            data: points.flatMap((point, pointIndex) => {
+              const key = advancedDateKey(point.time!);
+              return key >= first && key <= last && !point.missing
+                ? [{ value: [key, point.values[0]], pointIndex }]
+                : [];
+            }),
+          })),
+          ...(detailed && calendarWindow
+            ? [
+                {
+                  type: "scatter" as const,
+                  coordinateSystem: "calendar" as const,
+                  symbolSize: 1,
+                  silent: true,
+                  tooltip: { show: false },
+                  itemStyle: { color: "transparent" },
+                  label: {
+                    show: true,
+                    position: "inside" as const,
+                    color: ink,
+                    fontWeight: 600,
+                    fontSize: 11,
+                    textBorderColor: "#fff",
+                    textBorderWidth: 2.5,
+                    formatter: ({ name }: { name: string }) => name,
                   },
-                ]
-              : [];
-          }),
-        })),
+                  data: calendarDateKeys(calendarWindow).map((date) => ({
+                    name: format.number(Number(date.slice(8))),
+                    value: [date],
+                  })),
+                },
+              ]
+            : []),
+        ],
       },
-      years.length * 130 + 38,
+      windows.length * rowHeight + (detailed ? 45 : 58),
     );
   }
   throw new Error("Waterfall uses the Plotly trace builder");

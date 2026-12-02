@@ -2,16 +2,30 @@ import type { EChartsOption } from "echarts";
 import type { Column } from "../api/schema";
 import type { PlotlyData, PlotlyLayout } from "../components/RuntimeChart";
 import { formatValue } from "./format";
+import { chartTimeLabel } from "./chartPoints";
 import type { IntermediatePlot } from "./intermediateCharts";
 
 export const messages = {
   en: {
     scatter: "Scatter plot",
     histogram: "Histogram",
+    histogramShare: "Share of observations",
+    histogramScope: "Observed range",
+    histogramBins: "Equal-width bins",
+    histogramSelected: "Chosen in the chart settings.",
+    histogramConstant: "All observed values are equal.",
+    histogramIqr: "Automatic width based on the interquartile range.",
+    histogramRoot: "Automatic width based on the sample size.",
     heatmap: "Heatmap",
     bubble: "Bubble chart",
     combo: "Column and line chart",
     treemap: "Treemap",
+    treemapNavigate:
+      "Select a group to zoom in. Use the path below the chart to go back.",
+    treemapOfTotal: "Share of result",
+    treemapOfParent: "Share of group",
+    leftAxis: "Left axis",
+    rightAxis: "Right axis",
     partialDistribution:
       "A histogram needs the full set of observations. Narrow your query or choose a smaller period.",
     fields: "Choose distinct columns with the required data types.",
@@ -46,10 +60,23 @@ export const messages = {
   vi: {
     scatter: "Biểu đồ phân tán",
     histogram: "Biểu đồ phân bố",
+    histogramShare: "Tỷ lệ quan sát",
+    histogramScope: "Khoảng giá trị quan sát",
+    histogramBins: "Khoảng chia đều",
+    histogramSelected: "Số khoảng do bạn chọn trong thiết lập.",
+    histogramConstant: "Các quan sát có cùng giá trị.",
+    histogramIqr: "Chia khoảng tự động dựa trên khoảng tứ phân vị.",
+    histogramRoot: "Chia khoảng tự động dựa trên số quan sát.",
     heatmap: "Bản đồ nhiệt",
     bubble: "Biểu đồ bong bóng",
     combo: "Biểu đồ cột kết hợp đường",
     treemap: "Bản đồ cây",
+    treemapNavigate:
+      "Chọn một nhóm để phóng to. Dùng đường dẫn bên dưới để quay lại.",
+    treemapOfTotal: "Tỷ trọng trong kết quả",
+    treemapOfParent: "Tỷ trọng trong nhóm",
+    leftAxis: "Trục trái",
+    rightAxis: "Trục phải",
     partialDistribution:
       "Biểu đồ tần suất cần đủ các quan sát. Hãy lọc truy vấn hoặc chọn khoảng thời gian hẹp hơn.",
     fields: "Chọn các cột khác nhau có kiểu dữ liệu phù hợp.",
@@ -83,7 +110,7 @@ export const messages = {
 } as const;
 
 export type Messages = (typeof messages)[keyof typeof messages];
-type Entry = { key: number; values: [string, string][] };
+export type Entry = { key: number; values: [string, string][] };
 
 export const blue = "#1764d8";
 export const teal = "#007f75";
@@ -117,14 +144,6 @@ export function formatNumber(value: number, region: string, compact = false) {
   }).format(value);
 }
 
-function median(values: number[]) {
-  const sorted = values.sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? sorted[middle]
-    : (sorted[middle - 1] + sorted[middle]) / 2;
-}
-
 function rangeText(
   bin: { start: number; end: number },
   inclusive: boolean,
@@ -135,7 +154,7 @@ function rangeText(
 }
 
 export function makeEntries(
-  plot: IntermediatePlot,
+  plot: Exclude<IntermediatePlot, { kind: "heatmap" }>,
   region: string,
   words: Messages,
 ): Entry[] {
@@ -145,15 +164,17 @@ export function makeEntries(
       values: [
         [words.ranges, rangeText(bin, i === plot.bins.length - 1, region)],
         [words.count, formatNumber(bin.count, region)],
+        [
+          words.histogramShare,
+          new Intl.NumberFormat(region, {
+            style: "percent",
+            maximumFractionDigits: 1,
+          }).format(bin.count / plot.sampleSize),
+        ],
       ],
     }));
   }
-  const observations =
-    plot.kind === "heatmap"
-      ? plot.cells
-      : plot.kind === "treemap"
-        ? plot.leaves
-        : plot.points;
+  const observations = plot.kind === "treemap" ? plot.leaves : plot.points;
   return observations.map(({ index, values }) => ({
     key: index,
     values: values.map((value, i) => [
@@ -177,12 +198,13 @@ function escapeTooltip(value: string) {
 
 type Datum = { rowKey?: number; rowEntry?: Entry };
 
-function sourceTooltip(
+export function sourceTooltip(
   entries: Entry[],
+  trigger: "item" | "axis" = "item",
 ): NonNullable<EChartsOption["tooltip"]> {
   const lookup = new Map(entries.map((entry) => [entry.key, entry]));
   return {
-    trigger: "item",
+    trigger,
     renderMode: "html",
     confine: true,
     formatter: (param) => {
@@ -227,12 +249,14 @@ function valueAxis(
 }
 
 export function makeIntermediateOption(
-  plot: Exclude<IntermediatePlot, { kind: "histogram" }>,
+  plot: Exclude<
+    IntermediatePlot,
+    { kind: "histogram" | "heatmap" | "scatter" | "bubble" }
+  >,
   entries: Entry[],
   words: Messages,
   region: string,
   selected: number,
-  guides: boolean,
 ): EChartsOption {
   const base = {
     animation: false,
@@ -240,225 +264,24 @@ export function makeIntermediateOption(
     tooltip: sourceTooltip(entries),
   };
   const { columns } = plot;
-  if (plot.kind === "scatter" || plot.kind === "bubble") {
-    const grouped = plot.groups.length > 0;
-    const groups = grouped ? plot.groups : [null];
-    const largest = Math.max(...plot.points.map((point) => point.size ?? 0));
-    const markLine = guides
-      ? {
-          silent: true,
-          symbol: "none",
-          lineStyle: { color: "#6c83a1", type: "dashed" as const },
-          label: { show: false },
-          data: [
-            {
-              name: words.median,
-              xAxis: median(plot.points.map((point) => point.x)),
-            },
-            {
-              name: words.median,
-              yAxis: median(plot.points.map((point) => point.y)),
-            },
-          ],
-        }
-      : undefined;
-    return {
-      ...base,
-      grid: { ...grid, left: 65 },
-      xAxis: {
-        ...valueAxis(title(columns[0]), region),
-        nameLocation: "middle",
-        nameGap: 34,
-        scale: true,
-      },
-      yAxis: { ...valueAxis(title(columns[1]), region), scale: true },
-      series: groups.map((group, i) => ({
-        type: "scatter" as const,
-        name: grouped
-          ? group === null
-            ? words.missing
-            : String(group)
-          : title(columns[1]),
-        clip: false,
-        itemStyle: {
-          opacity: 0.7,
-          color: pointColors[i],
-          borderColor: "#fff",
-          borderWidth: 1,
-        },
-        symbolSize: (data) =>
-          largest
-            ? 38 * Math.sqrt(Number((data as number[])[2]) / largest)
-            : 10,
-        markLine: i === 0 ? markLine : undefined,
-        data: plot.points
-          .filter((point) => (point.group ?? 0) === i)
-          .sort((a, b) => (b.size ?? 0) - (a.size ?? 0))
-          .map((point) => ({
-            value: largest
-              ? [point.x, point.y, point.size!]
-              : [point.x, point.y],
-            rowKey: point.index,
-            name: point.pointLabel,
-            label: {
-              show: point.index === selected && Boolean(point.pointLabel),
-              position: "top",
-              overflow: "truncate",
-              width: 120,
-              formatter: () => point.pointLabel ?? "",
-            },
-            itemStyle:
-              point.index === selected
-                ? { borderColor: "#14294e", borderWidth: 2, opacity: 1 }
-                : undefined,
-          })),
-      })),
-    };
-  }
-  if (plot.kind === "heatmap") {
-    const [min, max] = plot.cells.reduce(
-      ([low, high], cell) => [
-        Math.min(low, cell.value),
-        Math.max(high, cell.value),
-      ],
-      [Infinity, -Infinity],
-    );
-    const signed = min < 0 && max > 0;
-    const bound = Math.max(Math.abs(min), Math.abs(max));
-    const cells = new Set(plot.cells.map((cell) => `${cell.x}:${cell.y}`));
-    const xLabels = plot.labelsX.map((label) =>
-      formatValue(label, columns[0], region),
-    );
-    const yLabels = plot.labelsY.map((label) =>
-      formatValue(label, columns[1], region),
-    );
-    const missing = yLabels.flatMap((yLabel, y) =>
-      xLabels.flatMap((xLabel, x) =>
-        cells.has(`${x}:${y}`)
-          ? []
-          : [
-              {
-                value: [x, y, 0],
-                rowEntry: {
-                  key: -1,
-                  values: [
-                    [title(columns[0]), xLabel],
-                    [title(columns[1]), yLabel],
-                    [title(columns[2]), words.missing],
-                  ],
-                } satisfies Entry,
-              },
-            ],
-      ),
-    );
-    return {
-      ...base,
-      grid: { ...grid, left: 108, top: 36, bottom: 102 },
-      xAxis: {
-        type: "category",
-        data: xLabels,
-        name: title(columns[0]),
-        nameLocation: "middle",
-        nameGap: 38,
-        axisLabel: {
-          ...axisText,
-          hideOverlap: true,
-          width: 75,
-          overflow: "truncate",
-        },
-      },
-      yAxis: {
-        type: "category",
-        data: yLabels,
-        name: title(columns[1]),
-        axisLabel: { ...axisText, width: 93, overflow: "truncate" },
-      },
-      visualMap: [
-        {
-          seriesIndex: 0,
-          dimension: 2,
-          min: 0,
-          max: 1,
-          show: false,
-          inRange: { color: ["#dce3ec"] },
-        },
-        {
-          seriesIndex: 1,
-          dimension: 2,
-          min: signed ? -bound : min,
-          max: signed ? bound : max,
-          calculable: false,
-          orient: "horizontal",
-          left: "center",
-          bottom: 9,
-          formatter: (value) => formatNumber(Number(value), region, true),
-          inRange: {
-            color: signed
-              ? ["#a34a1d", "#fff8e9", "#175abb"]
-              : ["#e8f2ff", "#1764c8", "#103c8b"],
-          },
-        },
-      ],
-      series: [
-        {
-          type: "heatmap",
-          data: missing,
-          itemStyle: {
-            color: "#dce3ec",
-            borderColor: "white",
-            borderWidth: 2,
-            decal: {
-              symbol: "rect",
-              dashArrayX: [1, 0],
-              dashArrayY: [1, 4],
-              rotation: Math.PI / 4,
-              color: "#b7c7da",
-            },
-          },
-        },
-        {
-          type: "heatmap",
-          data: plot.cells.map((cell) => ({
-            value: [cell.x, cell.y, cell.value],
-            rowKey: cell.index,
-            itemStyle:
-              cell.index === selected
-                ? { borderColor: "#153259", borderWidth: 3 }
-                : undefined,
-          })),
-          label: {
-            show: xLabels.length <= 6 && yLabels.length <= 10,
-            formatter: ({ value }) =>
-              formatNumber(Number((value as number[])[2]), region, true),
-            color: "#10284d",
-            textBorderColor: "#fff",
-            textBorderWidth: 3,
-          },
-          itemStyle: { borderColor: "white", borderWidth: 2 },
-        },
-      ],
-    };
-  }
   if (plot.kind === "combo") {
     const timed = plot.points.every((point) => point.time !== null);
-    const first = plot.points[0].time;
-    const last = plot.points.at(-1)!.time;
-    const timeFormat = new Intl.DateTimeFormat(region, {
-      month: "numeric",
-      day: "numeric",
-      ...(first !== null &&
-      last !== null &&
-      new Date(first).getUTCFullYear() !== new Date(last).getUTCFullYear()
-        ? { year: "2-digit" }
-        : {}),
-      ...(columns[0].dataType === "TIMESTAMP" &&
-      first !== null &&
-      last !== null &&
-      last - first < 48 * 60 * 60 * 1000
-        ? { hour: "2-digit", minute: "2-digit" }
-        : {}),
-      timeZone: "UTC",
-    });
+    const times = plot.points.flatMap((point) =>
+      point.time !== null ? [point.time] : [],
+    );
+    const timeFormat = chartTimeLabel(times, region);
+    const monthBoundaries =
+      timed &&
+      times.every((instant) => {
+        const date = new Date(instant);
+        return date.getUTCDate() === 1 && instant % 86400000 === 0;
+      });
+    const stride = Math.max(1, Math.ceil(times.length / 6));
+    const anchors = monthBoundaries
+      ? times.filter(
+          (_, index) => index % stride === 0 || index === times.length - 1,
+        )
+      : undefined;
     const categories = plot.points.map(({ label }) =>
       formatValue(label, columns[0], region),
     );
@@ -471,6 +294,7 @@ export function makeIntermediateOption(
     return {
       ...base,
       useUTC: true,
+      tooltip: sourceTooltip(entries, "axis"),
       grid: { ...grid, right: plot.sharedAxis ? 32 : 65 },
       xAxis: timed
         ? {
@@ -481,8 +305,10 @@ export function makeIntermediateOption(
             axisLabel: {
               ...axisText,
               hideOverlap: true,
-              formatter: (value: number) => timeFormat.format(value),
+              formatter: timeFormat,
+              customValues: anchors,
             },
+            axisTick: { customValues: anchors },
           }
         : {
             type: "category",
@@ -495,9 +321,23 @@ export function makeIntermediateOption(
             },
           },
       yAxis: [
-        valueAxis(title(columns[1]), region),
+        valueAxis(columns[1].unit || title(columns[1]), region),
         ...(!plot.sharedAxis
-          ? [valueAxis(title(columns[2]), region, "right")]
+          ? [
+              {
+                ...valueAxis(
+                  columns[2].unit || title(columns[2]),
+                  region,
+                  "right",
+                ),
+                nameTextStyle: { ...axisText, color: teal },
+                axisLabel: { ...valueAxis("", region).axisLabel, color: teal },
+                axisLine: {
+                  show: true,
+                  lineStyle: { color: teal, opacity: 0.4 },
+                },
+              },
+            ]
           : []),
       ],
       series: [
@@ -524,9 +364,9 @@ export function makeIntermediateOption(
           name: title(columns[2]),
           yAxisIndex: plot.sharedAxis ? 0 : 1,
           data: rows("line"),
-          showSymbol: true,
+          showSymbol: plot.points.length <= 16,
           connectNulls: false,
-          symbolSize: 7,
+          symbolSize: 5,
           itemStyle: { color: teal },
           lineStyle: { color: teal, width: 2.5 },
         },
@@ -540,10 +380,36 @@ export function makeIntermediateOption(
         colors.set(name, pointColors[colors.size % pointColors.length]);
       return colors.get(name)!;
     };
+    const totals = new Map<string, number>();
+    const total = plot.leaves.reduce((sum, leaf) => {
+      if (leaf.group !== undefined)
+        totals.set(leaf.group, (totals.get(leaf.group) ?? 0) + leaf.weight);
+      return sum + leaf.weight;
+    }, 0);
+    const share = new Intl.NumberFormat(region, {
+      style: "percent",
+      maximumFractionDigits: 1,
+    });
+    const rows = new Map(entries.map((entry) => [entry.key, entry]));
     const flat = plot.leaves.map((leaf) => ({
       name: leaf.label,
       value: leaf.weight,
       rowKey: leaf.index,
+      rowEntry: {
+        key: leaf.index,
+        values: [
+          ...(rows.get(leaf.index)?.values ?? []),
+          [words.treemapOfTotal, share.format(leaf.weight / total)],
+          ...(leaf.group === undefined
+            ? []
+            : [
+                [
+                  words.treemapOfParent,
+                  share.format(leaf.weight / totals.get(leaf.group)!),
+                ],
+              ]),
+        ],
+      },
       itemStyle: {
         color: groupColor(leaf.group ?? leaf.label),
         borderColor: leaf.index === selected ? "#111f39" : "#fff",
@@ -560,9 +426,14 @@ export function makeIntermediateOption(
           leafDepth: 2,
           top: 10,
           width: "98%",
-          height: "92%",
+          height: groups[0] !== undefined ? "84%" : "92%",
           roam: false,
-          breadcrumb: { show: false },
+          nodeClick: "zoomToNode",
+          breadcrumb: {
+            show: groups[0] !== undefined,
+            bottom: 8,
+            itemStyle: { color: "#314f74" },
+          },
           upperLabel: {
             show: groups[0] !== undefined,
             color: "#fff",
@@ -585,6 +456,20 @@ export function makeIntermediateOption(
               ? flat
               : groups.map((group) => ({
                   name: group!,
+                  rowEntry: {
+                    key: -1,
+                    values: [
+                      [title(columns[2]), group!],
+                      [
+                        title(columns[1]),
+                        formatNumber(totals.get(group!)!, region),
+                      ],
+                      [
+                        words.treemapOfTotal,
+                        share.format(totals.get(group!)! / total),
+                      ],
+                    ],
+                  },
                   itemStyle: {
                     color: groupColor(group!),
                     borderColor: "#fff",
@@ -610,6 +495,10 @@ export function makeHistogram(
   data: PlotlyData[];
   layout: Partial<PlotlyLayout>;
 } {
+  const percent = new Intl.NumberFormat(region, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
   const count = plot.bins.length;
   const thresholds =
     count === 1 && plot.bins[0].start === plot.bins[0].end
@@ -633,18 +522,19 @@ export function makeHistogram(
         marker: { color: blue, line: { color: "#fff", width: 1 } },
         hovertemplate: plot.bins.map(
           (bin, i) =>
-            `${escapeTooltip(rangeText(bin, i === count - 1, region))}<br>${escapeTooltip(words.count)}: %{y}<extra></extra>`,
+            `${escapeTooltip(rangeText(bin, i === count - 1, region))}<br>${escapeTooltip(words.count)}: %{y}<br>${escapeTooltip(words.histogramShare)}: ${percent.format(bin.count / plot.sampleSize)}<extra></extra>`,
         ),
       },
     ],
     layout: {
       bargap: 0,
+      hovermode: "closest",
       xaxis: {
         title: { text: escapeTooltip(title(plot.columns[0])) },
         tickmode: "array",
         tickvals: ticks.map(({ i }) => (thresholds.length === 1 ? 0.5 : i)),
         ticktext: ticks.map(({ value }) => formatNumber(value, region, true)),
-        fixedrange: true,
+        fixedrange: false,
       },
       yaxis: {
         title: { text: escapeTooltip(words.count) },

@@ -210,7 +210,14 @@ export const chartCatalogue = {
   box: {
     title: ["Hộp phân phối", "Box plot"],
     level: 3,
-    inputs: [category, measure],
+    inputs: [
+      { ...category, label: ["Nhóm chính", "Primary group"] },
+      optional({
+        ...group,
+        label: ["Nhóm con trong mỗi nhóm", "Category within each group"],
+      }),
+      measure,
+    ],
   },
   funnel: {
     title: ["Phễu chuyển đổi", "Funnel"],

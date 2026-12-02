@@ -102,7 +102,7 @@ function seedSnapshots(page, template) {
   return page.route(/\/api\/v1\/query\/qa-chart-/, async (route) => {
     const url = new URL(route.request().url());
     const match =
-      /\/api\/v1\/query\/(qa-chart-(sql|fixtures|multiseries|rejects)-(.*?))(\/result)?$/.exec(
+      /\/api\/v1\/query\/(qa-chart-(sql|fixtures|multiseries|weather|rejects)-(.*?))(\/result)?$/.exec(
         url.pathname,
       );
     if (!match) return route.continue();
@@ -204,11 +204,29 @@ function assertData(actual, entry) {
     assert.deepEqual(
       series,
       measures.map((measure) =>
-        rows.map((row) => [Date.parse(row.period), numeric(row[measure])]),
+        rows.map((row) => [
+          Date.parse(row[chart.x]),
+          kind === "area" && measures.some((field) => row[field] === null)
+            ? null
+            : numeric(row[measure]),
+        ]),
       ),
     );
   } else if (kind === "grouped-bar" || kind === "stacked-bar") {
-    assert.deepEqual(ordered(series.flat()), ordered(source("revenue")));
+    const groups = new Set(rows.map((row) => row[chart.group]));
+    const wholePeriod = (period) =>
+      new Set(
+        rows
+          .filter((row) => row[chart.x] === period && row[measures[0]] !== null)
+          .map((row) => row[chart.group]),
+      ).size === groups.size;
+    const expected =
+      kind === "stacked-bar"
+        ? rows
+            .filter((row) => wholePeriod(row[chart.x]))
+            .map((row) => numeric(row[measures[0]]))
+        : source(measures[0]);
+    assert.deepEqual(ordered(series.flat()), ordered(expected));
   } else if (kind === "scatter" || kind === "bubble") {
     const encoded = (points) =>
       points.map((tuple) => JSON.stringify(tuple)).sort();
@@ -222,7 +240,7 @@ function assertData(actual, entry) {
     );
   } else if (kind === "heatmap") {
     const measured = series.at(-1).map((point) => point[2]);
-    assert.deepEqual(ordered(measured), ordered(source("revenue")));
+    assert.deepEqual(ordered(measured), ordered(source(measures[0])));
   } else if (kind === "combo") {
     assert.deepEqual(
       series,
@@ -239,13 +257,18 @@ function assertData(actual, entry) {
       ordered(source("tracks")),
     );
   } else if (kind === "box") {
-    const groups = [...new Set(rows.map((row) => row.category))];
-    const expected = groups.map((group) => {
-      const sample = ordered(
-        rows
-          .filter((row) => row.category === group)
-          .map((row) => numeric(row.revenue)),
-      );
+    const samples = new Map();
+    for (const row of rows) {
+      const group = JSON.stringify([
+        row[chart.x],
+        chart.group ? row[chart.group] : null,
+      ]);
+      const values = samples.get(group) ?? [];
+      values.push(numeric(row[measures[0]]));
+      samples.set(group, values);
+    }
+    const expected = [...samples.values()].map((values) => {
+      const sample = ordered(values);
       const lower = quartile(sample, 0.25);
       const middle = quartile(sample, 0.5);
       const upper = quartile(sample, 0.75);
@@ -255,8 +278,12 @@ function assertData(actual, entry) {
       );
       return [inliers[0], lower, middle, upper, inliers.at(-1)];
     });
-    assert.deepEqual(series[0], expected);
-    assert.ok(series[1].length > 0, "Box datasets include outliers");
+    assert.deepEqual(
+      series[0].map(JSON.stringify).sort(),
+      expected.map(JSON.stringify).sort(),
+    );
+    if (!chart.group)
+      assert.ok(series[1].length > 0, "Box datasets include outliers");
   } else if (kind === "bump") {
     const periods = [...new Set(rows.map((row) => row.period))].sort();
     actual.series.forEach(({ name }, group) => {
@@ -277,8 +304,8 @@ function assertData(actual, entry) {
     assert.deepEqual(
       series.flat(),
       rows
-        .filter((row) => row.revenue !== null)
-        .map((row) => [row.period, numeric(row.revenue)]),
+        .filter((row) => row[measures[0]] !== null)
+        .map((row) => [row[chart.x], numeric(row[measures[0]])]),
     );
   }
 }
@@ -418,10 +445,17 @@ async function inspectRenderer(workbench, entry) {
     );
   }
   if (kind === "calendar") {
-    assert.equal(actual.calendar, 2);
+    const source = entry.result.rows;
+    const date = entry.chart.x;
+    const metric = entry.chart.series[0].column;
+    const expectedYears =
+      Number(source.at(-1)[date].slice(0, 4)) -
+      Number(source[0][date].slice(0, 4)) +
+      1;
+    assert.equal(actual.calendar, expectedYears);
     assert.equal(
       actual.series.flatMap(({ data }) => data).length,
-      entry.result.rows.filter((row) => row.revenue !== null).length,
+      source.filter((row) => row[metric] !== null).length,
     );
   }
   if (entry.result) assertData(actual, entry);
@@ -526,7 +560,16 @@ async function validateMobile(page, workbench) {
   const native = workbench.locator(".runtime-chart-surface").first();
   if (await native.count()) {
     const bounds = await native.boundingBox();
-    assert.ok(bounds.width > 0 && bounds.width <= rect.width);
+    const calendarViewport = workbench.locator(
+      ".advanced-chart-surface--calendar-year[role=region]",
+    );
+    if (await calendarViewport.count()) {
+      const viewport = await calendarViewport.boundingBox();
+      assert.ok(viewport.width > 0 && viewport.width <= rect.width);
+      assert.ok(bounds.width >= 740 && bounds.width > viewport.width);
+    } else {
+      assert.ok(bounds.width > 0 && bounds.width <= rect.width);
+    }
   }
 }
 
@@ -672,12 +715,133 @@ async function checkResponsiveUnits(workbench) {
   };
 }
 
+async function readHeatmap(workbench, cellIndex) {
+  const surface = workbench.locator(".heatmap-chart .runtime-chart-surface");
+  return surface.evaluate(async (element, target) => {
+    const script = performance
+      .getEntriesByType("resource")
+      .find(({ name }) => name.includes("/echarts_core.js?"))?.name;
+    const { getInstanceByDom } = await import(script);
+    const chart = getInstanceByDom(element);
+    const option = chart.getOption();
+    const { min, max } = option.visualMap[1];
+    const cell = option.series[1].data[target];
+    let hit;
+    if (cell) {
+      const [x, y] = chart.convertToPixel(
+        { seriesIndex: 1 },
+        cell.value.slice(0, 2),
+      );
+      const rect = element.getBoundingClientRect();
+      hit = { x: rect.left + x, y: rect.top + y, value: cell.value[2] };
+    }
+    return { columns: option.xAxis[0].data, min, max, hit };
+  }, cellIndex);
+}
+
+async function checkHeatmapDesktop(page, workbench, suite, entry) {
+  const surface = workbench.locator(".heatmap-chart .runtime-chart-surface");
+  await surface.scrollIntoViewIfNeeded();
+  const { hit } = await readHeatmap(workbench, 1);
+  assert.ok(hit);
+  await page.mouse.move(hit.x, hit.y);
+  const tip = surface.locator("strong").last();
+  await tip.waitFor();
+  await page.mouse.click(hit.x, hit.y);
+  const value = workbench.locator(".heatmap-inspector output strong");
+  const selected = (await value.textContent()).replaceAll(",", ".");
+  assert.equal(Number(selected), hit.value, "Click opens the observed cell");
+  if (suite === "fixtures") {
+    const [row, column] = await workbench
+      .locator(".heatmap-inspector select")
+      .all();
+    await row.selectOption({ label: "T3" });
+    await column.selectOption({ label: "01" });
+    assert.equal(await value.textContent(), "0");
+    await column.selectOption({ label: "03" });
+    assert.equal(await value.textContent(), "Không có bản ghi");
+    const explicitNull = entry.result.rows.some(
+      ({ period, category, revenue }) =>
+        period === "01" && category === "T4" && revenue === null,
+    );
+    if (explicitNull) {
+      await row.selectOption({ label: "T4" });
+      await column.selectOption({ label: "01" });
+      assert.equal(await value.textContent(), "Bản ghi có giá trị NULL");
+    }
+  }
+  return { heatmapCellSelection: true };
+}
+
+async function checkHeatmapMobile(workbench) {
+  const first = await readHeatmap(workbench);
+  assert.ok(first.columns.length < 12);
+  await workbench.getByRole("button", { name: "Cột sau" }).click();
+  const next = await readHeatmap(workbench);
+  assert.notDeepEqual(next.columns, first.columns);
+  assert.equal(next.min, first.min, "Color scale minimum is global");
+  assert.equal(next.max, first.max, "Color scale maximum is global");
+  await workbench.getByRole("button", { name: "Cột trước" }).click();
+  return {
+    heatmapVisibleColumnsAt390: first.columns.length,
+    heatmapColorScaleStable: true,
+  };
+}
+
+async function verifyWeatherCalendar(workbench, directory, ledger) {
+  const filter = workbench.getByLabel("Khoảng lịch hiển thị");
+  const read = () =>
+    workbench.locator(".runtime-chart-surface").evaluate(async (element) => {
+      const url = performance
+        .getEntriesByType("resource")
+        .find(({ name }) => name.includes("/echarts_core.js?"))?.name;
+      const { getInstanceByDom } = await import(url);
+      const option = getInstanceByDom(element).getOption();
+      const values = option.series
+        .filter(({ type }) => type === "heatmap")
+        .flatMap(({ data }) => data.map((point) => point.value ?? point));
+      return {
+        days: values,
+        scale: option.visualMap.map(({ min, max }) => [min, max]),
+      };
+    });
+  const full = await read();
+  assert.equal(full.days.length, ledger.result.rows.length);
+  await filter.selectOption("month");
+  await workbench.getByLabel("Ngày trong kỳ").fill("2012-02-29");
+  const feb = await read();
+  assert.equal(feb.days.length, 29);
+  assert.deepEqual(feb.days.at(-1), ["2012-02-29", 1.1]);
+  assert.deepEqual(feb.scale, full.scale);
+  await workbench.screenshot({
+    path: path.join(directory, "seattle-february.png"),
+  });
+  await filter.selectOption("week");
+  const week = await read();
+  assert.equal(week.days.length, 7);
+  assert.ok(
+    week.days.some(
+      ([date, reading]) => date === "2012-02-29" && reading === 1.1,
+    ),
+  );
+  assert.deepEqual(week.scale, full.scale);
+  await workbench.screenshot({
+    path: path.join(directory, "seattle-leap-week.png"),
+  });
+  await filter.selectOption("year");
+  const year = await read();
+  assert.equal(year.days.length, 366);
+  return { calendarWeek: 7, leapMonth: 29, leapYear: 366, scaleStable: true };
+}
+
 async function main() {
   const token = await accessToken();
   const report = await recordedReport(token);
   const live = report.sections.find((section) => section.kind === "BREAKDOWN")
     .queries[0];
   fs.mkdirSync(path.resolve(output, "fixtures"), { recursive: true });
+  if (catalog.weather)
+    fs.mkdirSync(path.resolve(output, "weather"), { recursive: true });
   if (catalog.multiseries) {
     fs.mkdirSync(path.resolve(output, "multiseries"), { recursive: true });
   }
@@ -753,10 +917,26 @@ async function main() {
           const prefix = String(index + 1).padStart(2, "0");
           const directory = path.resolve(output, suite === "sql" ? "" : suite);
           const filename = path.join(directory, prefix + "-" + name + ".png");
+          if (suite === "weather" && kind === "box") {
+            await workbench
+              .getByRole("checkbox", { name: "Hiện từng quan sát" })
+              .check();
+          }
           await workbench.screenshot({
             path: filename,
             animations: "disabled",
           });
+          if (suite === "weather" && kind === "calendar")
+            Object.assign(
+              audit,
+              await verifyWeatherCalendar(workbench, directory, entry),
+            );
+          if (kind === "heatmap") {
+            Object.assign(
+              audit,
+              await checkHeatmapDesktop(page, workbench, suite, entry),
+            );
+          }
           if (suite === "sql") {
             if (kind === "histogram" || kind === "column")
               await chartDownload(page, workbench);
@@ -798,16 +978,55 @@ async function main() {
             await page.mouse.move(5, 5);
           }
           await validateMobile(page, workbench);
+          if (suite === "sql" && kind === "heatmap") {
+            Object.assign(audit, await checkHeatmapMobile(workbench));
+            await workbench.locator(".heatmap-chart").screenshot({
+              path: path.join(output, "heatmap-mobile.png"),
+            });
+          }
           if (suite === "multiseries" && name === "telemetry-24") {
             Object.assign(audit, await checkResponsiveUnits(workbench));
             await workbench.locator(".bi-chart-figure").screenshot({
               path: path.join(directory, "telemetry-mobile.png"),
             });
           }
-          if (suite === "sql" && kind === "calendar")
-            await workbench.screenshot({
+          if (suite === "sql" && kind === "calendar") {
+            const figure = workbench.locator(".advanced-chart");
+            const mode = figure.getByLabel("Khoảng lịch hiển thị");
+            assert.equal(await mode.inputValue(), "month");
+            await figure.evaluate((element) =>
+              element.scrollIntoView({ block: "center" }),
+            );
+            await figure.screenshot({
               path: path.join(output, "calendar-mobile.png"),
             });
+            await mode.selectOption("year");
+            const annual = figure.getByRole("region", {
+              name: await figure
+                .locator(".runtime-chart-surface")
+                .getAttribute("aria-label"),
+            });
+            await annual.waitFor();
+            const dimensions = await annual.evaluate((region) => {
+              region.scrollLeft = region.scrollWidth;
+              return {
+                viewport: region.clientWidth,
+                plot: region.querySelector(".runtime-chart-surface")
+                  .clientWidth,
+                offset: region.scrollLeft,
+                page: document.documentElement.scrollWidth,
+              };
+            });
+            assert.ok(
+              dimensions.plot >= 740 && dimensions.viewport < mobile.width,
+            );
+            assert.ok(
+              dimensions.offset > 0,
+              "Annual calendar can be scrolled locally",
+            );
+            assert.equal(dimensions.page, mobile.width);
+            audit.mobileYearScroll = true;
+          }
           outcomes.push({
             suite,
             kind,

@@ -1,4 +1,11 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  adjacentCalendarDate,
+  calendarBounds,
+  calendarCoverage,
+  calendarWindow,
+  type CalendarView,
+} from "../lib/advancedCalendar";
 import {
   buildAdvancedECharts,
   buildWaterfall,
@@ -34,9 +41,10 @@ const labels = {
       waterfall:
         "Mỗi cột thay đổi tổng lũy kế. Thứ tự lấy từ cột thứ tự đã chọn.",
       pareto:
-        "Cột xếp theo độ lớn. Đường biểu diễn tỷ trọng lũy kế của các nhóm trong kết quả.",
+        "Đường biểu diễn tỷ trọng lũy kế. Cột xanh đánh dấu nhóm đạt ngưỡng 80%, bao gồm các nhóm đồng hạng ở ngưỡng.",
       box: "Hộp từ Q1 đến Q3, vạch giữa là trung vị. Râu chạm điểm xa nhất trong phạm vi 1,5 IQR.",
-      funnel: "So sánh quy mô từng bước theo thứ tự đã chọn với bước đầu tiên.",
+      funnel:
+        "Mỗi bước hiện số còn lại và tỷ lệ so với bước đầu. Chi tiết có tỷ lệ và số giảm so với bước trước.",
       bump: "Xếp hạng từ giá trị cao xuống thấp trong từng kỳ. Các giá trị bằng nhau đồng hạng.",
       candlestick: "Thân nến biểu diễn mở–đóng. Râu nến biểu diễn thấp–cao.",
       anomaly:
@@ -79,6 +87,29 @@ const labels = {
       "calendar-span": "Chọn khoảng nằm trong tối đa 10 năm lịch.",
     } satisfies Record<AdvancedChartFailure, string>,
     table: "Xem số liệu của biểu đồ",
+    chartPeriod: "Khoảng lịch hiển thị",
+    allYears: "Các năm trong kết quả",
+    annual: "Năm",
+    monthly: "Tháng",
+    weekly: "Tuần",
+    pickerDate: "Ngày trong kỳ",
+    previousPeriod: "Kỳ trước",
+    nextPeriod: "Kỳ sau",
+    coveredDays: "Ngày có số liệu",
+    colorScope: "Dùng thang màu của toàn bộ kết quả",
+    scrollYears: "Cuộn ngang để xem các tháng trong năm.",
+    leadingGroups: "Nhóm đóng góp chính",
+    leadingShare: "Tỷ trọng các nhóm này",
+    largestLoss: "Bước giảm nhiều nhất",
+    closingShare: "Còn lại ở bước cuối",
+    flaggedDays: "Ngày cần xem lại",
+    modifiedZ: "Điểm z hiệu chỉnh",
+    reviewStatus: "Trạng thái",
+    observation: "Quan sát",
+    showSamples: "Hiện từng quan sát",
+    checkpoint: "Mốc / tổng",
+    unchanged: "Giữ nguyên",
+    legend: "Chú giải",
     label: "Nhóm / thời điểm",
     value: "Giá trị",
     total: "Tổng cộng",
@@ -125,9 +156,10 @@ const labels = {
       waterfall:
         "Each bar changes the running total in the order of the selected sequence column.",
       pareto:
-        "Bars are sorted by size. The line shows the cumulative share of groups in the result.",
+        "The line shows cumulative share. Blue bars cover the 80% threshold, including groups tied at the cutoff.",
       box: "The box spans Q1 to Q3 and the center line shows the median. Whiskers reach the last points within 1.5 IQR.",
-      funnel: "Compare each step in the selected sequence with the first step.",
+      funnel:
+        "Each stage shows its count and share of the first step. Details show conversion and loss from the previous step.",
       bump: "Ranks descend by value within each period. Equal values share a rank.",
       candlestick:
         "The body shows open to close and the wicks show low to high.",
@@ -171,6 +203,29 @@ const labels = {
       "calendar-span": "Choose a range covering up to 10 calendar years.",
     } satisfies Record<AdvancedChartFailure, string>,
     table: "View chart data",
+    chartPeriod: "Calendar period",
+    allYears: "All years in the result",
+    annual: "Year",
+    monthly: "Month",
+    weekly: "Week",
+    pickerDate: "Date in period",
+    previousPeriod: "Previous period",
+    nextPeriod: "Next period",
+    coveredDays: "Days with observations",
+    colorScope: "Uses the full result’s color scale",
+    scrollYears: "Scroll horizontally to see the remaining months.",
+    leadingGroups: "Leading groups",
+    leadingShare: "Share of these groups",
+    largestLoss: "Biggest stage drop",
+    closingShare: "Reached the final stage",
+    flaggedDays: "Days to review",
+    modifiedZ: "Modified z-score",
+    reviewStatus: "Status",
+    observation: "Observation",
+    showSamples: "Show individual observations",
+    checkpoint: "Checkpoint / total",
+    unchanged: "Unchanged",
+    legend: "Legend",
     label: "Group / time",
     value: "Value",
     total: "Total",
@@ -263,6 +318,46 @@ function AdvancedChartContent({
   region: string;
   language: "en" | "vi";
 }) {
+  const surface = useRef<HTMLDivElement>(null);
+  const [surfaceWidth, setSurfaceWidth] = useState(0);
+  const narrow = surfaceWidth > 0 && surfaceWidth < 480;
+  const scrollHint = useId();
+  const [selectedCalendarView, setCalendarView] = useState<CalendarView>();
+  const [calendarDate, setCalendarDate] = useState<string>();
+  const [showBoxSamples, setShowBoxSamples] = useState(false);
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!element || (data.kind !== "calendar" && data.kind !== "box")) return;
+    setSurfaceWidth(element.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) =>
+      setSurfaceWidth(entry.contentRect.width),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [data.kind]);
+  const bounds =
+    data.kind === "calendar" ? calendarBounds(data.points) : undefined;
+  const calendarView = selectedCalendarView ?? (narrow ? "month" : "all");
+  const activeDate =
+    bounds &&
+    calendarDate &&
+    calendarDate >= bounds[0] &&
+    calendarDate <= bounds[1]
+      ? calendarDate
+      : bounds?.[1];
+  const chosenWindow = activeDate
+    ? calendarWindow(calendarView, activeDate)
+    : undefined;
+  const annual = Boolean(
+    bounds && (!chosenWindow || chosenWindow.view === "year"),
+  );
+  const scrollAnnual = annual && surfaceWidth > 0 && surfaceWidth < 740;
+  const coverage = bounds
+    ? calendarCoverage(data.points, chosenWindow)
+    : undefined;
+  const previousDate = chosenWindow && adjacentCalendarDate(chosenWindow, -1);
+  const nextDate = chosenWindow && adjacentCalendarDate(chosenWindow, 1);
   const number = new Intl.NumberFormat(region, { maximumSignificantDigits: 8 });
   const pct = new Intl.NumberFormat(region, {
     style: "percent",
@@ -318,7 +413,7 @@ function AdvancedChartContent({
       copy.close,
       ...(data.volumeColumn ? [data.volumeColumn.label || copy.volume] : []),
     ],
-    anomaly: [measureLabel, copy.anomalies],
+    anomaly: [measureLabel, copy.modifiedZ, copy.reviewStatus],
     calendar: [measureLabel],
   };
   function values(point: AdvancedPoint): string[] {
@@ -376,7 +471,11 @@ function AdvancedChartContent({
             : []),
         ];
       case "anomaly":
-        return [metric(point), point.flagged ? copy.anomalies : "—"];
+        return [
+          metric(point),
+          point.modifiedZ === undefined ? "—" : number.format(point.modifiedZ),
+          point.flagged ? copy.anomalies : "—",
+        ];
       case "calendar":
         return [point.missing ? copy.unavailable : metric(point)];
     }
@@ -386,6 +485,10 @@ function AdvancedChartContent({
     language,
     number: (value: number) => number.format(value),
     point: pointLabel,
+    sample: (value: string | number) =>
+      [formatValue(value, data.columns[0], region), data.unit]
+        .filter(Boolean)
+        .join(" "),
     values,
     headers: headers[data.kind],
     words: copy,
@@ -393,7 +496,65 @@ function AdvancedChartContent({
   const isWaterfall = data.kind === "waterfall";
   const chart = isWaterfall
     ? buildWaterfall(data, formatters)
-    : buildAdvancedECharts(data, formatters);
+    : buildAdvancedECharts(data, formatters, {
+        calendarWindow: chosenWindow,
+        showBoxSamples,
+        compact: narrow,
+      });
+  const metrics: { label: string; value: string; detail?: string }[] = [];
+  if (data.kind === "pareto" && data.paretoLeadingCount) {
+    metrics.push(
+      {
+        label: copy.leadingGroups,
+        value: `${number.format(data.paretoLeadingCount)} / ${number.format(data.points.length)}`,
+      },
+      {
+        label: copy.leadingShare,
+        value: pct.format(data.points[data.paretoLeadingCount - 1].values[1]),
+      },
+    );
+  }
+  if (data.kind === "funnel") {
+    const largest = data.points.reduce((largest, point) =>
+      Number(point.dropout?.count ?? 0) > Number(largest.dropout?.count ?? 0)
+        ? point
+        : largest,
+    );
+    metrics.push({
+      label: copy.closingShare,
+      value: pct.format(data.points.at(-1)!.values[1]),
+    });
+    if (largest.dropout)
+      metrics.push({
+        label: copy.largestLoss,
+        value: number.format(Number(largest.dropout.count)),
+        detail: largest.label,
+      });
+  }
+  if (data.kind === "anomaly")
+    metrics.push({
+      label: copy.flaggedDays,
+      value: `${number.format(data.points.filter(({ flagged }) => flagged).length)} / ${number.format(data.points.length)}`,
+    });
+  const guides =
+    data.kind === "waterfall"
+      ? [
+          [copy.rise, "#168476"],
+          [copy.fall, "#c25049"],
+          [copy.checkpoint, "#2468d7"],
+        ]
+      : data.kind === "candlestick"
+        ? [
+            [copy.rise, "#168476"],
+            [copy.fall, "#c25049"],
+            [copy.unchanged, "#617690"],
+          ]
+        : data.kind === "box" && !data.boxPrecomputed
+          ? [
+              [copy.outliers, "#c25049"],
+              ...(showBoxSamples ? [[copy.observation, "#214a83"]] : []),
+            ]
+          : [];
   return (
     <figure
       className="advanced-chart"
@@ -406,7 +567,126 @@ function AdvancedChartContent({
           {data.boxPrecomputed ? copy.summaryBox : copy.notes[data.kind]}
         </span>
       </figcaption>
-      <div className="advanced-chart-surface">
+      {metrics.length > 0 && (
+        <dl className="advanced-chart-metrics">
+          {metrics.map(({ label, value, detail }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                {value}
+                {detail && <small>{detail}</small>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {bounds && coverage && (
+        <div className="advanced-calendar-controls">
+          <label>
+            {copy.chartPeriod}
+            <select
+              value={calendarView}
+              onChange={(event) =>
+                setCalendarView(event.target.value as CalendarView)
+              }
+            >
+              <option value="all">{copy.allYears}</option>
+              <option value="year">{copy.annual}</option>
+              <option value="month">{copy.monthly}</option>
+              <option value="week">{copy.weekly}</option>
+            </select>
+          </label>
+          {chosenWindow && (
+            <div className="advanced-calendar-navigation">
+              <button
+                type="button"
+                className="button"
+                aria-label={copy.previousPeriod}
+                disabled={!previousDate || previousDate < bounds[0]}
+                onClick={() => setCalendarDate(previousDate)}
+              >
+                ‹
+              </button>
+              <label>
+                {copy.pickerDate}
+                <input
+                  type="date"
+                  min={bounds[0]}
+                  max={bounds[1]}
+                  value={activeDate}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value >= bounds[0] && value <= bounds[1])
+                      setCalendarDate(value);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="button"
+                aria-label={copy.nextPeriod}
+                disabled={!nextDate || nextDate > bounds[1]}
+                onClick={() => setCalendarDate(nextDate)}
+              >
+                ›
+              </button>
+            </div>
+          )}
+          <div aria-live="polite">
+            <strong>
+              {number.format(coverage.observed)} /{" "}
+              {number.format(coverage.days)}
+            </strong>
+            <span>
+              {copy.coveredDays} · {copy.colorScope}
+              {data.unit && ` (${data.unit})`}
+            </span>
+          </div>
+        </div>
+      )}
+      {data.kind === "box" && !data.boxPrecomputed && (
+        <label className="advanced-chart-switch">
+          <input
+            type="checkbox"
+            checked={showBoxSamples}
+            onChange={(event) => setShowBoxSamples(event.target.checked)}
+          />
+          {copy.showSamples}
+        </label>
+      )}
+      {guides.length > 0 && (
+        <ul className="advanced-chart-guide" aria-label={copy.legend}>
+          {guides.map(([caption, color]) => (
+            <li key={caption}>
+              <span
+                className="advanced-chart-guide-swatch"
+                style={{ backgroundColor: color }}
+                aria-hidden="true"
+              />
+              {caption}
+            </li>
+          ))}
+        </ul>
+      )}
+      {scrollAnnual && (
+        <p className="advanced-chart-empty" id={scrollHint}>
+          {copy.scrollYears}
+        </p>
+      )}
+      <div
+        className={
+          annual
+            ? "advanced-chart-surface advanced-chart-surface--calendar-year"
+            : chosenWindow
+              ? "advanced-chart-surface advanced-chart-surface--calendar-detail"
+              : "advanced-chart-surface"
+        }
+        ref={surface}
+        role={scrollAnnual ? "region" : undefined}
+        tabIndex={scrollAnnual ? 0 : undefined}
+        aria-label={scrollAnnual ? name : undefined}
+        aria-describedby={scrollAnnual ? scrollHint : undefined}
+      >
         {"option" in chart ? (
           <RuntimeChart
             label={name}

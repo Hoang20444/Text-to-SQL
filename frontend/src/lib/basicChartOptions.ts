@@ -111,16 +111,25 @@ export function buildBasicChartOptions({
     visibleUnit === undefined
       ? fullSpec
       : { ...fullSpec, series: indexes.map((index) => fullSpec.series[index]) };
-  const filterPoints = (rows: ChartPoint[]) =>
-    visibleUnit === undefined
-      ? rows
-      : rows.map((point) => ({
-          ...point,
-          series: indexes.map((index) => point.series[index]),
-          original: indexes.map((index) => point.original[index]),
-        }));
-  const points = filterPoints(pagePoints);
-  const allPoints = filterPoints(sourcePoints);
+  const stack = fullSpec.type === "stacked-bar" || stackedArea;
+  const projectPoints = (rows: ChartPoint[]) =>
+    rows.map((point) => {
+      const series =
+        visibleUnit === undefined
+          ? point.series
+          : indexes.map((index) => point.series[index]);
+      return {
+        ...point,
+        series:
+          stack && series.includes(null) ? series.map(() => null) : series,
+        original:
+          visibleUnit === undefined
+            ? point.original
+            : indexes.map((index) => point.original[index]),
+      };
+    });
+  const points = projectPoints(pagePoints);
+  const allPoints = projectPoints(sourcePoints);
   const measures = spec.series.map(({ column }) =>
     columns.find((entry) => entry.name === column),
   );
@@ -138,7 +147,6 @@ export function buildBasicChartOptions({
   const multiAxis = axisGroups.length > 1;
   const time = spec.type === "line" || spec.type === "area";
   const shares = spec.type === "pie" || spec.type === "donut";
-  const stack = spec.type === "stacked-bar" || stackedArea;
   const vertical =
     spec.type === "column" ||
     spec.type === "stacked-bar" ||
@@ -223,6 +231,8 @@ export function buildBasicChartOptions({
                 .join(" "),
       };
     });
+    const incompleteStack =
+      stack && point.original.some((value) => value == null);
     const label =
       dimensions?.dataType === "TIMESTAMP" && point.time !== null
         ? timeDetails.format(point.time)
@@ -240,11 +250,12 @@ export function buildBasicChartOptions({
             `<div role="listitem" style="display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:start;padding:3px 0"><span aria-hidden="true" style="background:${colors[index % colors.length]};width:7px;height:7px;border-radius:50%;margin-top:5px"></span><span style="white-space:normal;overflow-wrap:anywhere">${html(label)}</span><strong style="color:#213755;text-align:end">${html(formatted)}</strong></div>`,
         )
         .join("");
-      return `<div style="max-width:${maxWidth}px;font-variant-numeric:tabular-nums"><div style="font-weight:700;padding-bottom:5px">${html(label)}</div><div role="list" style="${twoColumns ? `display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 19px;width:${maxWidth}px;` : ""}overflow-y:auto;max-height:${height}px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable" tabindex="0">${rows}</div></div>`;
+      return `<div style="max-width:${maxWidth}px;font-variant-numeric:tabular-nums"><div style="font-weight:700;padding-bottom:5px">${html(label)}</div>${incompleteStack ? `<div>${html(copy("Thiếu thành phần cộng gộp."))}</div>` : ""}<div role="list" style="${twoColumns ? `display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 19px;width:${maxWidth}px;` : ""}overflow-y:auto;max-height:${height}px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable" tabindex="0">${rows}</div></div>`;
     }
 
     return [
       text(label),
+      ...(incompleteStack ? [copy("Thiếu thành phần cộng gộp.")] : []),
       ...values.map(
         ({ label, formatted }) => `${text(label)}: ${text(formatted)}`,
       ),
@@ -311,7 +322,9 @@ export function buildBasicChartOptions({
       title: donut
         ? {
             text: tickNumber.format(total),
-            subtext: unit || copy("Tổng"),
+            subtext: [copy("Tổng trong kết quả"), unit]
+              .filter(Boolean)
+              .join(" · "),
             left: "center",
             top: "center",
             textStyle: {
@@ -319,7 +332,7 @@ export function buildBasicChartOptions({
               color: "#1c304d",
               fontSize: small ? 21 : 26,
             },
-            subtextStyle: { fontSize: 12, color: ink },
+            subtextStyle: { fontSize: 10, color: ink },
           }
         : undefined,
       series: [
@@ -419,17 +432,27 @@ export function buildBasicChartOptions({
       stack: stackedArea ? "area-observations" : undefined,
       stackStrategy: stackedArea ? "samesign" : undefined,
       connectNulls: false,
-      showSymbol: (daily || points.length <= 18) && names.length <= 12,
+      showSymbol:
+        ((daily || points.length <= 18) && names.length <= 4) ||
+        source.some(
+          (point, index) =>
+            point.series[i] != null &&
+            source[index - 1]?.series[i] == null &&
+            source[index + 1]?.series[i] == null,
+        ),
       symbol:
         names.length <= chartColors.length
           ? "circle"
           : symbols[i % symbols.length],
-      symbolSize: daily ? 6 : 5,
+      symbolSize: names.length > 4 ? 4 : daily ? 6 : 5,
       lineStyle: {
         type: strokePatterns[
-          Math.floor(indexes[i] / chartColors.length) % strokePatterns.length
+          fullSpec.series.length > 8 && names.length > 8
+            ? Math.floor(indexes[i] / chartColors.length) %
+              strokePatterns.length
+            : 0
         ],
-        width: spec.type === "area" ? 1.7 : names.length > 12 ? 2 : 2.4,
+        width: spec.type === "area" ? 1.7 : names.length > 5 ? 1.9 : 2.4,
       },
       emphasis: { focus: "none" },
       areaStyle:

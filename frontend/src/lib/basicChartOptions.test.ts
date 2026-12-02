@@ -130,6 +130,42 @@ describe("Telemetry chart axes", () => {
     expect(narrowed.color).toEqual((all.color as string[]).slice(8, 16));
   });
 
+  it("leaves stack gaps when a component is unknown and keeps deliberate zero components", () => {
+    const columns = [time, ...fields.slice(0, 2)];
+    const points = observations.map((point, i) => ({
+      ...point,
+      series: [point.series[0], i === 0 ? null : i === 1 ? 0 : point.series[1]],
+      original: [
+        point.original[0],
+        i === 0 ? null : i === 1 ? "0" : point.original[1],
+      ],
+    }));
+    const options = buildBasicChartOptions({
+      points,
+      allPoints: points,
+      columns,
+      region: "en-US",
+      width: 950,
+      spec: {
+        type: "stacked-bar",
+        title: "Result by period",
+        x: time.name,
+        series: fields
+          .slice(0, 2)
+          .map(({ name, label }) => ({ column: name, label })),
+      },
+      compact: true,
+      verticalGroup: false,
+      stackedArea: false,
+      daily: false,
+      copy: (word) => word,
+    });
+    expect(options.series).toMatchObject([
+      { data: [null, points[1].series[0], points[2].series[0]] },
+      { data: [null, 0, points[2].series[1]] },
+    ]);
+  });
+
   it("assigns grouped bars of unlike units to their vertical axes", () => {
     const option = makeOptions("grouped-bar", {
       columns: [fields[0], fields[8], fields[16]],

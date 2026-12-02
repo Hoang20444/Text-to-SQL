@@ -368,8 +368,8 @@ describe("analysis chart runtime mapping and interaction", () => {
     const option = renderer.echarts.mock.lastCall![0];
     expect(option.xAxis.type).toBe("time");
     expect(option.yAxis.map(({ name }: { name: string }) => name)).toEqual([
-      "Sales (VND)",
-      "Growth (%)",
+      "VND",
+      "%",
     ]);
     expect(option.series.map(({ type }: { type: string }) => type)).toEqual([
       "bar",

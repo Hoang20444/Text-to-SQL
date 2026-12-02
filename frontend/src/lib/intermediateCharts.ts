@@ -1,5 +1,6 @@
 import type { Column, QueryResult } from "../api/schema";
 import { parseChartTime } from "./chartPoints";
+import { buildHistogram, type Histogram } from "./histogram";
 
 export const intermediateChartKinds = [
   "scatter",
@@ -48,7 +49,6 @@ type Point = Observation & {
   group?: number;
   pointLabel?: string;
 };
-type Bucket = { start: number; end: number; count: number };
 type MatrixCell = Observation & { x: number; y: number; value: number };
 type WeightedLeaf = Observation & {
   label: string;
@@ -56,21 +56,23 @@ type WeightedLeaf = Observation & {
   weight: number;
 };
 
+type ScatterPlot = {
+  columns: Column[];
+  points: Point[];
+  groups: Cell[];
+  skipped: number;
+} & ({ kind: "scatter" } | { kind: "bubble" });
+
 export type IntermediatePlot =
-  | {
-      kind: "scatter" | "bubble";
-      columns: Column[];
-      points: Point[];
-      groups: Cell[];
-      skipped: number;
-    }
-  | { kind: "histogram"; columns: Column[]; bins: Bucket[]; skipped: number }
+  | ScatterPlot
+  | ({ kind: "histogram"; columns: Column[]; skipped: number } & Histogram)
   | {
       kind: "heatmap";
       columns: Column[];
       labelsX: Cell[];
       labelsY: Cell[];
       cells: MatrixCell[];
+      nullCells: MatrixCellPosition[];
       skipped: number;
     }
   | {
@@ -94,6 +96,28 @@ export type IntermediatePlot =
       leaves: WeightedLeaf[];
       skipped: number;
     };
+
+type MatrixCellPosition = { x: number; y: number };
+
+function heatmapDimension(values: Cell[], column: Column) {
+  const temporal = isTimeColumn(column);
+  const key = (value: Cell) => (temporal ? parseChartTime(value) : value);
+  const unique = new Map<Cell, Cell>();
+  for (const value of values) {
+    const id = key(value);
+    if (id === null) return null;
+    if (!unique.has(id)) unique.set(id, value);
+  }
+  const entries = [...unique.entries()];
+  // Preserve the query's explicit order for nonnumeric categories.
+  if (temporal || numericColumn(column))
+    entries.sort(([left], [right]) => Number(left) - Number(right));
+  return {
+    labels: entries.map(([, label]) => label),
+    index: new Map(entries.map(([id], index) => [id, index])),
+    key,
+  };
+}
 
 const numericTypes = new Set<Column["dataType"]>([
   "INTEGER",
@@ -274,63 +298,62 @@ export function buildIntermediateChart(
         : { error: "empty" };
     }
     case "histogram": {
-      const values = complete.map(({ values }) => Number(values[0]));
-      const minimum = Math.min(...values);
-      const maximum = Math.max(...values);
-      const requested =
-        config.bins ??
-        Math.max(2, Math.min(12, Math.ceil(Math.sqrt(values.length))));
-      if (!Number.isInteger(requested) || requested < 2 || requested > 40)
+      const requested = config.bins;
+      if (
+        requested !== undefined &&
+        (!Number.isInteger(requested) || requested < 2 || requested > 40)
+      )
         return { error: "bins" };
-      const span = maximum - minimum;
-      const count = span === 0 ? 1 : requested;
-      const step = span / count;
-      const bins = Array.from({ length: count }, (_, index) => ({
-        start: index === 0 ? minimum : minimum + index * step,
-        end: index === count - 1 ? maximum : minimum + (index + 1) * step,
-        count: 0,
-      }));
-      for (const value of values) {
-        const index = bins.findIndex(
-          (bin, index) => value < bin.end || index === count - 1,
-        );
-        bins[index].count++;
-      }
-      return { kind: "histogram", columns, bins, skipped };
+      const values = complete.map(({ values }) => Number(values[0]));
+      return {
+        kind: "histogram",
+        columns,
+        skipped,
+        ...buildHistogram(values, requested),
+      };
     }
     case "heatmap": {
       const categories = raw.filter(
         ({ values }) => values[0] !== null && values[1] !== null,
       );
-      const labelsX = [...new Set(categories.map(({ values }) => values[0]))];
-      const labelsY = [...new Set(categories.map(({ values }) => values[1]))];
-      for (const [index, labels] of [labelsX, labelsY].entries()) {
-        if (!isTimeColumn(columns[index])) continue;
-        const times = new Map(
-          labels.map((label) => [label, parseChartTime(label)]),
-        );
-        if ([...times.values()].some((time) => time === null))
-          return { error: "time" };
-        labels.sort((left, right) => times.get(left)! - times.get(right)!);
-      }
+      const horizontal = heatmapDimension(
+        categories.map(({ values }) => values[0]),
+        columns[0],
+      );
+      const vertical = heatmapDimension(
+        categories.map(({ values }) => values[1]),
+        columns[1],
+      );
+      if (!horizontal || !vertical) return { error: "time" };
+      const labelsX = horizontal.labels;
+      const labelsY = vertical.labels;
       if (
-        labelsX.length > 14 ||
-        labelsY.length > 20 ||
-        labelsX.length * labelsY.length > 240
+        labelsX.length > 24 ||
+        labelsY.length > 24 ||
+        labelsX.length * labelsY.length > 400
       )
         return { error: "cardinality" };
-      const cells = complete.map((point) => ({
-        ...point,
-        x: labelsX.findIndex((value) => value === point.values[0]),
-        y: labelsY.findIndex((value) => value === point.values[1]),
-        value: Number(point.values[2]),
-      }));
-      if (
-        new Set(cells.map((cell) => `${cell.x}/${cell.y}`)).size !==
-        cells.length
-      )
-        return { error: "duplicates" };
-      return { kind: "heatmap", columns, labelsX, labelsY, cells, skipped };
+      const cells: MatrixCell[] = [];
+      const nullCells: MatrixCellPosition[] = [];
+      const seen = new Set<number>();
+      for (const point of categories) {
+        const x = horizontal.index.get(horizontal.key(point.values[0]))!;
+        const y = vertical.index.get(vertical.key(point.values[1]))!;
+        const coordinate = y * labelsX.length + x;
+        if (seen.has(coordinate)) return { error: "duplicates" };
+        seen.add(coordinate);
+        if (point.values[2] === null) nullCells.push({ x, y });
+        else cells.push({ ...point, x, y, value: Number(point.values[2]) });
+      }
+      return {
+        kind: "heatmap",
+        columns,
+        labelsX,
+        labelsY,
+        cells,
+        nullCells,
+        skipped: raw.length - categories.length,
+      };
     }
     case "combo": {
       if (complete.length > 60) return { error: "cardinality" };

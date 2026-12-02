@@ -256,7 +256,7 @@ export function ChartWorkbench({
   ).filter((name) => seriesOptions.some((column) => column.name === name));
   const sourceInputs =
     kind === "box" && summaryBox
-      ? [chartCatalogue.box.inputs[0], ...boxFields]
+      ? [...chartCatalogue.box.inputs.slice(0, 2), ...boxFields]
       : chartCatalogue[kind].inputs;
   const inputs = sourceInputs.filter(
     (input) =>

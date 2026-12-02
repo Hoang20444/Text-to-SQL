@@ -2,7 +2,7 @@
 
 Các ảnh được chụp từ màn **Kết quả truy vấn → Biểu đồ → Chọn kiểu biểu đồ** trong Chrome. Từng ca có hai đầu vào độc lập. Cột SQL lấy dữ liệu từ các câu `SELECT` chạy trên PostgreSQL trong transaction chỉ đọc. Cột đối chứng dùng dữ liệu nhỏ có đặc trưng đã xác định trước. Browser QA nạp hai nhóm vào ranh giới API trong tiến trình thử nghiệm và render bằng các component, thư viện và logic kiểm định thực của sản phẩm. Các ảnh luồng trực tiếp bên dưới đọc snapshot qua API Java và OIDC.
 
-[SQL Chinook](chinook-qa.sql) · [SQL AAPL](finance-qa.sql) · [Thiết kế và cách dùng](../../contracts/visualization-levels.md) · [Kiểm toán renderer](../../contracts/visualization-audit.md)
+[SQL Chinook](chinook-qa.sql) · [SQL AAPL](finance-qa.sql) · [Thiết kế và cách dùng](../../contracts/visualization-levels.md) · [Kiểm toán renderer](../../contracts/visualization-audit.md) · [Đối chiếu gallery](../../contracts/visualization-gallery-review.md)
 
 | Dạng biểu đồ | SQL thật | Đối chứng | Câu hỏi SQL |
 | --- | --- | --- | --- |
@@ -36,15 +36,40 @@ Các ảnh được chụp từ màn **Kết quả truy vấn → Biểu đồ �
 - Thác nước bắt đầu từ tổng doanh số 2024 và thêm từng chênh lệch có dấu đến tổng doanh số 2025. Browser kiểm các loại bước `absolute`, `relative` và `total`.
 - Nến OHLC có 22 phiên AAPL lịch sử, giá tính bằng USD và khối lượng tính bằng cổ phiếu. Tập Chinook không có giá mở/đóng cửa của một công cụ giao dịch. Dữ liệu AAPL lấy từ ví dụ Plotly được pin ở commit `0c447c47b757ad74edecab31f0d72f849d2e67c2` và kiểm SHA-256 trước khi đưa vào CTE. [Dữ liệu nguồn](https://github.com/plotly/datasets/blob/0c447c47b757ad74edecab31f0d72f849d2e67c2/finance-charts-apple.csv) · [Ví dụ Plotly](https://plotly.com/javascript/candlestick-charts/)
 - Anomaly dùng tổng hóa đơn trong 7 ngày kết thúc ở từng ngày của tháng 2/2025. Ngày không có hóa đơn đóng góp 0. Median và MAD đều là 2,475 USD. Ngưỡng đánh dấu 5 ngày 2, 3, 4, 7 và 8 tháng 2. Các điểm chỉ phản ánh độ lệch thống kê trong cửa sổ đã chọn.
-- Lịch nhiệt giữ riêng hai năm, một ô với mỗi ngày có giá trị. Đối chứng có 29/02/2024, một ngày giá trị 0 và một ngày có ô dữ liệu rỗng.
+- Lịch nhiệt giữ riêng mỗi năm và căn cùng vị trí các tháng. Đối chứng có 29/02/2024, một ngày giá trị 0 và một ngày có ô dữ liệu rỗng.
 
 ## Luồng trực tiếp và thao tác
 
 - [Pareto qua Java trên SQL Server Chinook](pareto-live-sql-server.png) đọc snapshot của báo cáo thật qua OIDC. [Tooltip khi rê chuột](hover-pareto.png) hiển thị dấu được trỏ và tỷ lệ lũy kế.
-- [Tooltip bong bóng](hover-bubble.png) từ kết quả SQL của Chinook cho thấy hai tọa độ và giá trị mã hóa bằng diện tích.
+- [Điểm phân tán và dòng nguồn](scatter-point-inspection.png) · [Bật đường hồi quy theo nhóm](scatter-linear-fit.png). [Tooltip bong bóng](hover-bubble.png) từ kết quả SQL của Chinook cho thấy hai tọa độ và giá trị mã hóa bằng diện tích.
 - [Báo cáo tháng](monthly-report.png) · [Bốn câu SQL đã chạy](monthly-report-sql.png). Với Chinook tháng 1/2025, số liệu đối chiếu ở ba engine là 37,62 USD và 7 hóa đơn. Kiểm thử hoàn trả bằng bảng riêng đối chiếu nguy cơ nhân dòng. [Quy trình và định nghĩa](../../contracts/monthly-report.md)
-- [Lịch nhiệt trên màn 390 px](calendar-mobile.png) dùng cùng tuyến render. Phép thử resize kiểm cả 22 kiểu và hai đầu vào cho mỗi kiểu.
+- [Lịch nhiệt trên màn 390 px](calendar-mobile.png) dùng cùng tuyến render. [Lịch tuần tiếng Anh trên màn 390 px](weather/calendar-mobile-en.png) dùng kết quả truy vấn thật. Mở tháng theo mặc định. Khi chọn năm, kiểm cuộn ngang trong đồ thị và giữ chiều rộng toàn trang ở 390 px. [Ma trận nhiệt ở 390 px](heatmap-mobile.png) phân trang theo cột với cùng thang màu.
 - [Kết quả Ollama sau sửa](ollama-refactor.md) và [baseline](ollama-results.md). Baseline ghi 22 câu đã chạy của cấu hình trước refactor. [Pareto qua Ollama sau sửa](pareto-ollama-refactor.png) đọc 24 nhóm từ PostgreSQL Chinook. [Ảnh baseline](pareto-ollama-e2e.png) lưu lần chạy trước. Kết quả model được đo riêng với kết quả render.
+
+## Schema khác và ba engine
+
+| Ca | Dữ liệu và kết quả kiểm |
+| --- | --- |
+| [Seattle theo năm](weather/01-seattle-calendar.png), [tháng nhuận](weather/seattle-february.png), [tuần](weather/seattle-leap-week.png) | Cột ngày quan sát và nhiệt độ thấp nhất. Có 366 giá trị trong 2012, 29 ngày trong tháng 2, 1,1 °C vào 29/02. Tuần từ 27/02 đến 04/03 có 7 ngày ở cùng thang màu. |
+| [Ma trận thời tiết Seattle](weather/02-seattle-heatmap.png) | 84 cặp tháng–thứ với nhiệt độ cao nhất do PostgreSQL tính. Browser so toàn bộ tọa độ, giá trị và tham chiếu dòng gốc. |
+| [Box Plot hai cấp của Seattle](weather/03-seattle-grouped-box.png) | 368 mẫu nhiệt độ cao nhất trong tháng 6–8 theo năm và tình trạng mưa. Browser kiểm lớp mẫu gốc giữ đúng nhóm dưới các hộp và đánh dấu riêng điểm ngoài râu. |
+| [Lịch tuần của truy vấn thật trên SQL Server](weather/calendar-live-sqlserver.png) | Qua Java và OIDC, PostgreSQL, MySQL và SQL Server cùng trả 10 ngày có giao dịch với tổng 65,34 USD trong 01/01–28/02/2025. Dùng metric `total_sales`, dimension `invoice_date`, lọc `[2025-01-01, 2025-03-01)`. Đối chiếu 10 cặp ngày–giá trị trong biểu đồ, sau đó lọc tháng 1 và tuần 13–19/01 trên từng snapshot đã lưu. |
+
+Để chạy lại lịch Chinook, gửi payload dưới đây tới `POST /api/v1/datasets/{id}/semantic-query` với `ds-chinook-pg`, `ds-chinook-mysql` hoặc `ds-chinook-mssql`. Mở ID truy vấn trả về, chọn **Lịch nhiệt** và nhập ngày 15/01/2025. Chế độ **Tháng** hiển thị sáu ngày có hóa đơn, chế độ **Tuần** hiển thị một ngày 15/01 với 0,99 USD.
+
+```json
+{
+  "metrics": ["total_sales"],
+  "dimensions": ["invoice_date"],
+  "filters": [
+    {"dimension": "invoice_date", "operator": "GTE", "value": "2025-01-01"},
+    {"dimension": "invoice_date", "operator": "LT", "value": "2025-03-01"}
+  ],
+  "limit": 100
+}
+```
+
+Seattle dùng bốn năm quan trắc của `vega-datasets`. Script kiểm SHA-256, kiểu ngày/số và chạy SQL trên PostgreSQL với bảng nguồn `VALUES` trong transaction chỉ đọc. [CSV đã pin](https://github.com/vega/vega-datasets/blob/192178cf90a83fedccbab80c1f067c29cac6a697/data/seattle-weather.csv) · [Mã QA Seattle](weather_qa.py).
 
 ## Nhiều chuỗi và nhiều đơn vị
 
@@ -60,12 +85,12 @@ Các ảnh được chụp từ màn **Kết quả truy vấn → Biểu đồ �
 ## Chạy lại
 
 1. Khởi động frontend bằng Vite dev với Java proxy, OIDC realm local và PostgreSQL Chinook theo README. Tạo một báo cáo tháng đã chạy với dataset SQL Server Chinook để kiểm thử tuyến truy vấn thật. Sử dụng Chrome và Playwright đã cài trong môi trường QA.
-2. Sinh snapshot vào thư mục local. Nếu có CSV AAPL đã tải đúng SHA, truyền đường dẫn bằng `--aapl-csv`.
+2. Sinh snapshot vào thư mục local. Nếu có CSV AAPL đã tải đúng SHA, truyền đường dẫn bằng `--aapl-csv`. Nếu đã tải CSV Seattle đúng SHA, dùng `--weather-csv`.
 
    ```sh
    python3 docs/evidence/visualization/build-cases.py \
      --container <postgres-container> --database nla_chinook \
-     --multiseries --rejects --out .local/qa-levels/snapshots.json
+     --multiseries --weather --rejects --out .local/qa-levels/snapshots.json
    ```
 
 3. Cấp `CHART_QA_PASSWORD` từ môi trường local và `CHART_QA_REPORT_ID` từ báo cáo vừa chạy. Nếu Playwright nằm ngoài thư mục repo, đặt `CHART_QA_PLAYWRIGHT` thành đường dẫn package. Script nhận tùy chọn `CHART_QA_FRONTEND`, `CHART_QA_JAVA`, `CHART_QA_ISSUER`, `CHART_QA_USERNAME`, `CHART_QA_DATASET` và `CHART_QA_CHROME`.
@@ -75,4 +100,4 @@ Các ảnh được chụp từ màn **Kết quả truy vấn → Biểu đồ �
      .local/qa-levels/snapshots.json .local/qa-levels/captures
    ```
 
-Bộ chạy hoàn chỉnh có **70 ca** gồm 22 SQL, 22 đối chứng, 22 đầu vào phải từ chối và 4 ca nhiều chuỗi. Mở `qa-run.json` trong thư mục đầu ra để đối chiếu mỗi ảnh, renderer, số dòng, kết quả resize thông báo với dữ liệu sai và lỗi trình duyệt nếu có. Bộ QA không cấp snapshot giả cho runtime sản phẩm. Các ảnh có dữ liệu đối chứng nằm riêng dưới `fixtures/`.
+Bộ chạy hoàn chỉnh có **73 ca** gồm 22 SQL, 22 đối chứng, 22 đầu vào phải từ chối, 4 ca nhiều chuỗi và 3 ca SQL về thời tiết Seattle. Mở `qa-run.json` trong thư mục đầu ra để đối chiếu mỗi ảnh, renderer, số dòng, kết quả resize thông báo với dữ liệu sai và lỗi trình duyệt nếu có. Bộ QA không cấp snapshot giả cho runtime sản phẩm. Các ảnh có dữ liệu đối chứng nằm riêng dưới `fixtures/`.

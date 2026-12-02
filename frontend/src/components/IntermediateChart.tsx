@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import type { QueryResult } from "../api/schema";
 import { useLocale } from "../app/providers";
-import { formatValue } from "../lib/format";
 import {
   blue,
   formatNumber,
@@ -9,7 +8,6 @@ import {
   makeHistogram,
   makeIntermediateOption,
   messages,
-  pointColors,
   teal,
   title,
   violet,
@@ -21,16 +19,16 @@ import {
   type IntermediatePlot,
 } from "../lib/intermediateCharts";
 import { PlotlyChart, RuntimeChart } from "./RuntimeChart";
+import { ScatterChart } from "./ScatterChart";
+import { HeatmapChart } from "./HeatmapChart";
 import "./intermediate-chart.css";
 
 function IntermediateLegend({
   plot,
   words,
-  region,
 }: {
   plot: IntermediatePlot;
   words: Messages;
-  region: string;
 }) {
   if (plot.kind === "combo")
     return (
@@ -51,47 +49,7 @@ function IntermediateLegend({
         </li>
       </ul>
     );
-  if (plot.kind !== "bubble" && plot.kind !== "scatter") return null;
-  const max = Math.max(...plot.points.map((point) => point.size ?? 0));
-  return (
-    <div>
-      {plot.groups.length > 0 && (
-        <ul className="intermediate-chart-legend">
-          {plot.groups.map((group, index) => (
-            <li key={index}>
-              <span
-                style={{ background: pointColors[index], borderRadius: "50%" }}
-              />
-              {group === null
-                ? words.missing
-                : formatValue(group, undefined, region)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {max > 0 && (
-        <div className="intermediate-size-legend">
-          <strong>
-            {words.size} · {title(plot.columns[2])}
-          </strong>
-          <ul className="intermediate-chart-legend">
-            {[0.25, 0.5, 1].map((fraction) => (
-              <li key={fraction}>
-                <span
-                  className="intermediate-size-dot"
-                  style={{
-                    width: 38 * Math.sqrt(fraction),
-                    height: 38 * Math.sqrt(fraction),
-                  }}
-                />
-                {formatNumber(max * fraction, region, true)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
+  return null;
 }
 
 export function IntermediateChart({
@@ -107,13 +65,31 @@ export function IntermediateChart({
     globalThis.navigator?.language || (locale === "en" ? "en-US" : "vi-VN");
   const id = useId();
   const [selection, setSelection] = useState(0);
-  const [guides, setGuides] = useState(false);
   const plot = buildIntermediateChart(result, config);
   if ("error" in plot)
     return (
       <p className="intermediate-chart-message" role="status">
         {words[plot.error]}
       </p>
+    );
+  if (plot.kind === "heatmap")
+    return (
+      <HeatmapChart
+        plot={plot}
+        partial={
+          result.truncated || result.returnedRowCount > result.rows.length
+        }
+      />
+    );
+  if ("groups" in plot)
+    return (
+      <ScatterChart
+        plot={plot}
+        result={result}
+        words={words}
+        region={region}
+        language={locale === "en" ? "en" : "vi"}
+      />
     );
   const entries = makeEntries(plot, region, words);
   const index = Math.min(selection, entries.length - 1);
@@ -123,28 +99,53 @@ export function IntermediateChart({
     <figure className="intermediate-chart" aria-labelledby={id}>
       <figcaption id={id} className="intermediate-chart-title">
         <strong>{label}</strong>
-        {(plot.kind === "scatter" || plot.kind === "bubble") &&
-          plot.points.length > 1 && (
-            <label>
-              <input
-                type="checkbox"
-                checked={guides}
-                onChange={(event) => setGuides(event.target.checked)}
-              />
-              {words.guides}
-            </label>
-          )}
       </figcaption>
-      <IntermediateLegend plot={plot} words={words} region={region} />
+      <IntermediateLegend plot={plot} words={words} />
       {plot.kind === "treemap" && plot.columns[2] && (
         <p className="intermediate-chart-note">
-          {words.group} · {title(plot.columns[2])}
+          {words.group} · {title(plot.columns[2])}. {words.treemapNavigate}
         </p>
       )}
-      {plot.kind === "heatmap" && (
+      {plot.kind === "combo" && !plot.sharedAxis && (
         <p className="intermediate-chart-note">
-          {title(plot.columns[2])} · {words.missing}
+          {words.leftAxis} · {title(plot.columns[1])} / {words.rightAxis} ·{" "}
+          {title(plot.columns[2])}
         </p>
+      )}
+      {plot.kind === "histogram" && (
+        <>
+          <dl className="histogram-stats">
+            <div>
+              <dt>{words.count}</dt>
+              <dd>{formatNumber(plot.sampleSize, region)}</dd>
+            </div>
+            <div>
+              <dt>{words.median}</dt>
+              <dd>{formatNumber(plot.median, region)}</dd>
+            </div>
+            <div>
+              <dt>{words.histogramScope}</dt>
+              <dd>
+                {formatNumber(plot.minimum, region)} –{" "}
+                {formatNumber(plot.maximum, region)}
+              </dd>
+            </div>
+            <div>
+              <dt>{words.histogramBins}</dt>
+              <dd>{formatNumber(plot.bins.length, region)}</dd>
+            </div>
+          </dl>
+          <p className="intermediate-chart-note">
+            {
+              {
+                iqr: words.histogramIqr,
+                root: words.histogramRoot,
+                selected: words.histogramSelected,
+                constant: words.histogramConstant,
+              }[plot.rule]
+            }
+          </p>
+        </>
       )}
       {plot.kind === "histogram" ? (
         <PlotlyChart {...makeHistogram(plot, words, region)} label={label} />
@@ -156,14 +157,8 @@ export function IntermediateChart({
             words,
             region,
             selected.key,
-            guides,
           )}
           label={label}
-          height={
-            plot.kind === "heatmap"
-              ? Math.max(374, 130 + 26 * plot.labelsY.length)
-              : undefined
-          }
         />
       )}
       <div className="intermediate-chart-details">

@@ -450,3 +450,9 @@
     width: 100%;
   }
 }
+
+.bi-chart .bi-chart-kpi .bi-chart-kpi-empty {
+  color: #506780;
+  font-size: 1rem;
+  font-weight: 530;
+}

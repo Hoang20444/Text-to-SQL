@@ -15,6 +15,7 @@ from statistics import median
 from urllib.request import urlopen
 
 from fixtures import FIXTURES
+from weather_qa import weather_cases
 
 EVIDENCE = Path(__file__).resolve().parent
 AAPL_URL = (
@@ -213,6 +214,8 @@ def make_case(kind, question, sql, rows, oracle):
     columns = []
     for name in rows[0]:
         label, unit = LABELS[name]
+        if kind == "heatmap":
+            label = {"period": "Tháng", "category": "Thứ trong tuần"}.get(name, label)
         if name in NUMERIC_FIELDS:
             data_type = "DECIMAL"
             semantic = "METRIC"
@@ -433,6 +436,8 @@ def main():
     parser.add_argument("--aapl-csv", type=Path)
     parser.add_argument("--multiseries", action="store_true")
     parser.add_argument("--rejects", action="store_true")
+    parser.add_argument("--weather", action="store_true")
+    parser.add_argument("--weather-csv", type=Path)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
@@ -452,6 +457,8 @@ def main():
     catalog = {"sql": sql_cases, "fixtures": fixtures}
     if args.multiseries:
         catalog["multiseries"] = make_multiseries(args)
+    if args.weather:
+        catalog["weather"] = list(weather_cases(args, sql_rows))
     if args.rejects:
         catalog["rejects"] = rejection_cases(fixtures)
     args.out.write_text(json.dumps(catalog, ensure_ascii=False))

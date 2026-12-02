@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Column, QueryResult } from "../api/schema";
 import { AdvancedChart } from "./AdvancedChart";
@@ -116,9 +116,9 @@ describe("Advanced charts from real query snapshots", () => {
     const { calendar, series } =
       vi.mocked(RuntimeChart).mock.lastCall![0].option;
     expect(calendar).toMatchObject([
-      { range: ["2024-12-31", "2024-12-31"] },
+      { range: ["2024-01-01", "2024-12-31"] },
       { range: ["2025-01-01", "2025-12-31"] },
-      { range: ["2026-01-01", "2026-01-05"] },
+      { range: ["2026-01-01", "2026-12-31"] },
     ]);
     expect(series).toMatchObject([
       {
@@ -227,6 +227,127 @@ describe("Advanced charts from real query snapshots", () => {
     screen.getByText("View chart data").click();
     expect(screen.getByRole("cell", { name: "10.50 USD" })).toBeVisible();
     expect(screen.getByRole("cell", { name: "1,500" })).toBeVisible();
+  });
+
+  it("switches between native leap month, week and year while retaining one color scale", () => {
+    const result = snapshot(
+      [day, volume],
+      [
+        { day: "2024-02-26", volume: 2 },
+        { day: "2024-02-29", volume: 0 },
+        { day: "2024-03-02", volume: null },
+        { day: "2025-02-01", volume: 12 },
+      ],
+    );
+    render(
+      <AdvancedChart
+        result={result}
+        language="en"
+        numberLocale="en-US"
+        config={{ kind: "calendar", dimension: "day", measures: [volume.name] }}
+      />,
+    );
+    const calendarMode = screen.getByRole("combobox", {
+      name: "Calendar period",
+    });
+    const option = () => vi.mocked(RuntimeChart).mock.lastCall![0].option;
+    expect(option().calendar).toMatchObject([
+      { range: ["2024-01-01", "2024-12-31"] },
+      { range: ["2025-01-01", "2025-12-31"] },
+    ]);
+    expect(screen.getByText("3 / 731")).toBeVisible();
+    fireEvent.change(calendarMode, { target: { value: "month" } });
+    const targetDate = screen.getByLabelText("Date in period");
+    fireEvent.change(targetDate, { target: { value: "2024-02-29" } });
+    expect(option().calendar).toMatchObject([
+      { range: ["2024-02-01", "2024-02-29"], orient: "vertical" },
+    ]);
+    expect(option().series).toMatchObject([
+      { data: [{ value: ["2024-02-26", 2] }, { value: ["2024-02-29", 0] }] },
+      { type: "scatter" },
+    ]);
+    expect(option().visualMap).toMatchObject({ min: 0, max: 12 });
+    fireEvent.change(calendarMode, { target: { value: "week" } });
+    expect(option().calendar).toMatchObject([
+      { range: ["2024-02-26", "2024-03-03"], orient: "vertical" },
+    ]);
+    expect(screen.getByText("2 / 7")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Next period" }));
+    expect(option().calendar).toMatchObject([
+      { range: ["2024-03-04", "2024-03-10"] },
+    ]);
+    expect(option().series).toMatchObject([{ data: [] }, { type: "scatter" }]);
+    expect(option().visualMap).toMatchObject({ min: 0, max: 12 });
+    fireEvent.change(calendarMode, { target: { value: "year" } });
+    expect(option().calendar).toMatchObject([
+      { range: ["2024-01-01", "2024-12-31"], orient: "horizontal" },
+    ]);
+    expect(screen.getByText("2 / 366")).toBeVisible();
+  });
+
+  it("renders optional unaggregated Box samples in their own groups and leaves outliers distinct", () => {
+    const grouping: Column = { ...category, name: "region", label: "Region" };
+    const result = snapshot(
+      [category, grouping, volume],
+      [
+        ...[1, 2, 2, 2, 10].map((measure) => ({
+          stage: "Orders",
+          region: "North",
+          volume: measure,
+        })),
+        ...[10, 12, 12, 14].map((measure) => ({
+          stage: "Orders",
+          region: "South",
+          volume: measure,
+        })),
+      ],
+    );
+    render(
+      <AdvancedChart
+        result={result}
+        language="en"
+        numberLocale="en-US"
+        config={{
+          kind: "box",
+          dimension: category.name,
+          series: grouping.name,
+          measures: [volume.name],
+        }}
+      />,
+    );
+    const option = () => vi.mocked(RuntimeChart).mock.lastCall![0].option;
+    expect(option().xAxis).toMatchObject({
+      data: ["Orders\nNorth", "Orders\nSouth"],
+    });
+    expect(option().series).toMatchObject([
+      { type: "boxplot" },
+      {
+        type: "scatter",
+        data: [
+          { value: [0, 1], sample: { row: 0, outside: true } },
+          { value: [0, 10], sample: { row: 4, outside: true } },
+        ],
+      },
+    ]);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Show individual observations" }),
+    );
+    expect(option().series).toMatchObject([
+      { type: "boxplot" },
+      { type: "scatter" },
+      {
+        type: "scatter",
+        data: [
+          { value: [0, 2], sample: { row: 1, outside: false } },
+          { value: [0, 2], sample: { row: 2, outside: false } },
+          { value: [0, 2], sample: { row: 3, outside: false } },
+          { value: [1, 10], sample: { row: 5, outside: false } },
+          { value: [1, 12], sample: { row: 6, outside: false } },
+          { value: [1, 12], sample: { row: 7, outside: false } },
+          { value: [1, 14], sample: { row: 8, outside: false } },
+        ],
+      },
+    ]);
   });
 
   it("uses Plotly waterfall trace semantics for explicit absolute, relative and named totals", () => {

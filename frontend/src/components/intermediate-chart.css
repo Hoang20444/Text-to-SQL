@@ -131,3 +131,26 @@
   border: 1px solid #215db3;
   background: #d4e4f9;
 }
+
+.histogram-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 14px 24px;
+  padding: 12px 0;
+  margin: 0;
+  border-block: 1px solid #e1e8f1;
+}
+
+.histogram-stats dt {
+  color: #50637b;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.histogram-stats dd {
+  margin: 4px 0 0;
+  color: #253c58;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

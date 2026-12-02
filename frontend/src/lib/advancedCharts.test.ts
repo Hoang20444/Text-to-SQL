@@ -174,6 +174,8 @@ describe("Advanced chart transforms", () => {
           { label: "A", values: [0.1, 0.8] },
           { label: "C", values: [0.1, 1] },
         ],
+        paretoCrossingIndex: 1,
+        paretoLeadingCount: 3,
       },
     });
     expect(

@@ -55,10 +55,16 @@ export type AdvancedPoint = {
   time?: number;
   series?: string;
   flagged?: boolean;
+  modifiedZ?: number;
   isTotal?: boolean;
   missing?: boolean;
   volume?: { value: number; original: string | number };
-  observations?: number[];
+  samples?: ReadonlyArray<{
+    value: number;
+    original: string | number;
+    row: number;
+    outside: boolean;
+  }>;
   waterfallMeasure?: WaterfallMeasure;
   conversion?: number;
   dropout?: { count: string; rate?: number };
@@ -73,6 +79,8 @@ export type AdvancedChartData = {
   groups?: string[];
   baseline?: number;
   threshold?: number;
+  paretoLeadingCount?: number;
+  paretoCrossingIndex?: number;
   volumeColumn?: Column;
   boxPrecomputed?: boolean;
 };
@@ -91,6 +99,7 @@ type Source = {
   original: (string | number)[];
   exact: Decimal[];
   missing?: boolean;
+  series?: string;
 };
 
 export const advancedDayMs = 86_400_000;
@@ -259,6 +268,7 @@ export function prepareAdvancedChart(
   );
   const dimension = columnsByName.get(config.dimension);
   const summary = config.kind === "box" ? config.boxSummary : undefined;
+  const boxGroup = config.kind === "box" ? config.series : undefined;
   const fields = summary ?? config.measures;
   const columns = fields.map((name) => columnsByName.get(name));
   const expected = summary ? 5 : config.kind === "candlestick" ? 4 : 1;
@@ -267,6 +277,10 @@ export function prepareAdvancedChart(
     columns.length !== expected ||
     duplicate([...fields]) ||
     fields.includes(config.dimension) ||
+    (boxGroup &&
+      (!columnsByName.has(boxGroup) ||
+        boxGroup === config.dimension ||
+        fields.includes(boxGroup))) ||
     columns.some((column) => !column || !numeric.has(column.dataType))
   )
     return fail("missing-columns");
@@ -298,7 +312,9 @@ export function prepareAdvancedChart(
   const all: Source[] = [];
   for (const [index, row] of result.rows.entries()) {
     const label = category(row[config.dimension]);
-    if (label === undefined) return fail("invalid-category");
+    const series = boxGroup ? category(row[boxGroup]) : undefined;
+    if (label === undefined || (boxGroup && series === undefined))
+      return fail("invalid-category");
     if (config.kind === "calendar" && row[measures[0].name] === null) {
       all.push({
         row,
@@ -328,6 +344,7 @@ export function prepareAdvancedChart(
       row,
       index,
       label,
+      series,
       values: found.map(({ value }) => value),
       original: found.map(({ original }) => original),
       exact: found.map(({ exact }) => exact),
@@ -335,15 +352,38 @@ export function prepareAdvancedChart(
   }
 
   const base = { kind: config.kind, columns: measures, unit: units[0] };
+  const boxRows = boxGroup
+    ? (() => {
+        const primaryOrder = new Map(
+          [...new Set(all.map(({ label }) => label))].map((label, index) => [
+            label,
+            index,
+          ]),
+        );
+        const secondaryOrder = new Map(
+          [...new Set(all.map(({ series }) => series))].map((label, index) => [
+            label,
+            index,
+          ]),
+        );
+        return [...all].sort(
+          (a, b) =>
+            primaryOrder.get(a.label)! - primaryOrder.get(b.label)! ||
+            secondaryOrder.get(a.series)! - secondaryOrder.get(b.series)!,
+        );
+      })()
+    : all;
   if (summary) {
-    if (duplicate(all.map(({ label }) => label)))
+    if (
+      duplicate(all.map(({ label, series }) => JSON.stringify([label, series])))
+    )
       return fail("duplicate-position");
     if (all.some(({ exact }) => !validBoxSummary(exact)))
       return fail("invalid-box");
     return success({
       ...base,
       boxPrecomputed: true,
-      points: all.map((item) => point(item)),
+      points: boxRows.map((item) => ({ ...point(item), series: item.series })),
     });
   }
 
@@ -482,32 +522,53 @@ export function prepareAdvancedChart(
     if (total.integer <= 0n) return fail("zero-total");
     if (!Number.isFinite(denominator)) return fail("invalid-number");
     let cumulative = zero;
+    const sorted = [...all].sort((a, b) => compareSource(b, a));
+    let paretoCrossingIndex = -1;
+    const points = sorted.map((item, index) => {
+      cumulative = sumExactly(cumulative, item.exact[0]);
+      if (
+        paretoCrossingIndex === -1 &&
+        compareDecimal(
+          { ...cumulative, integer: cumulative.integer * 5n },
+          { ...total, integer: total.integer * 4n },
+        ) >= 0
+      ) {
+        paretoCrossingIndex = index;
+      }
+      return point(item, [
+        item.values[0],
+        Number(decimalLabel(cumulative)) / denominator,
+      ]);
+    });
+    let paretoLeadingCount = paretoCrossingIndex + 1;
+    while (
+      paretoLeadingCount < sorted.length &&
+      compareSource(sorted[paretoCrossingIndex], sorted[paretoLeadingCount]) ===
+        0
+    ) {
+      paretoLeadingCount++;
+    }
     return success({
       ...base,
-      points: [...all]
-        .sort((a, b) => compareSource(b, a))
-        .map((item) => {
-          cumulative = sumExactly(cumulative, item.exact[0]);
-          return point(item, [
-            item.values[0],
-            Number(decimalLabel(cumulative)) / denominator,
-          ]);
-        }),
+      points,
+      paretoLeadingCount,
+      paretoCrossingIndex,
     });
   }
 
   if (config.kind === "box") {
     const groups = new Map<string, Source[]>();
-    for (const item of all) {
-      const values = groups.get(item.label);
+    for (const item of boxRows) {
+      const key = JSON.stringify([item.label, item.series]);
+      const values = groups.get(key);
       if (values) values.push(item);
-      else groups.set(item.label, [item]);
+      else groups.set(key, [item]);
     }
     if ([...groups.values()].some((items) => items.length < 4))
       return fail("sparse-groups");
     return success({
       ...base,
-      points: [...groups].map(([label, items], index) => {
+      points: [...groups.values()].map((items, index) => {
         const sorted = items
           .map((item) => item.values[0])
           .sort((a, b) => a - b);
@@ -521,10 +582,16 @@ export function prepareAdvancedChart(
           .find((value) => value <= q3 + 1.5 * iqr)!;
         return {
           key: String(index),
-          label,
+          label: items[0].label,
+          series: items[0].series,
           original: [],
           rows: items.map((item) => item.index),
-          observations: sorted,
+          samples: items.map((item) => ({
+            value: item.values[0],
+            original: item.original[0],
+            row: item.index,
+            outside: item.values[0] < lower || item.values[0] > upper,
+          })),
           values: [
             lower,
             q1,
@@ -679,11 +746,15 @@ export function prepareAdvancedChart(
     ...base,
     baseline,
     threshold,
-    points: points.map((item) => ({
-      ...item,
-      flagged:
-        mad > 0 && (0.6745 * Math.abs(item.values[0] - baseline)) / mad > 3.5,
-    })),
+    points: points.map((item) => {
+      const modifiedZ =
+        mad > 0 ? (0.6745 * (item.values[0] - baseline)) / mad : undefined;
+      return {
+        ...item,
+        modifiedZ,
+        flagged: modifiedZ !== undefined && Math.abs(modifiedZ) > 3.5,
+      };
+    }),
   });
 }
 

@@ -152,3 +152,12 @@ Commit `fix(visualization): keep trends readable on hover and narrow screens`.
 - Dưới 500 px, mặc định vẽ một trục đơn vị, cho chuyển đơn vị hoặc mở đủ trục. Danh sách chuỗi mobile có tên đầy đủ và lưu lựa chọn khi đổi đơn vị.
 - Chú thích đường ngắt tại mốc thiếu. Ca đối chứng giữ tháng 3 là NULL. Chrome đối chiếu độ đậm của 24 chuỗi, đổi cả ba đơn vị, bật/tắt chuỗi và kiểm vùng vẽ đạt khoảng 80% chiều rộng tại 390 px.
 - Build, 226 test frontend và 70 ca Chrome PASS. Đã cập nhật các ảnh liên quan.
+
+## 2026-12-02 19:23 UTC+07 · FE và QA · module/analytics-report-and-charts
+
+Commit `feat(visualization): deepen chart analysis and calendar navigation`.
+
+- Rà 22 biểu đồ với gallery và phương pháp thống kê chính thức. Cải thiện trục, số liệu thiếu và mẫu số. Phân tán/bong bóng giữ tọa độ và đọc được dòng nguồn, tùy chọn hồi quy theo nhóm. Histogram kiểm khoảng và số mẫu. Ma trận nhiệt có thang màu chung và phân trang theo cột.
+- Lịch nhiệt có tuần, tháng và năm với cùng giá trị theo ngày. Biểu đồ năm căn tháng 1–12 giữa các năm và cuộn bên trong vùng vẽ trên màn hẹp. Box Plot hỗ trợ nhóm con và lớp mẫu gốc theo quy tắc Tukey. Các biểu đồ Level 3 cải thiện ngưỡng Pareto, chuyển đổi phễu, hạng hòa, nến và diễn giải ngưỡng bất thường.
+- PASS frontend build, Prettier, 239 Vitest và 73 ca Chrome. Đối chiếu lịch trực tiếp trên PostgreSQL, MySQL, SQL Server qua Java và OIDC, mỗi engine trả 10 ngày và tổng 65,34 USD. Kiểm lại báo cáo tháng 1 với bốn SQL và cùng kết quả 37,62 USD, 7 hóa đơn trên ba engine. Seattle bổ sung 366 ngày, 84 ô ma trận và 368 quan sát cho Box Plot hai cấp.
+- Đã kiểm bố cục tiếng Việt và tiếng Anh ở 390 px, điều hướng lịch bằng bàn phím và ảnh bằng chứng từ renderer thật. Chưa có thẩm định bản dịch độc lập. Giữ nguyên hồ sơ đo Ollama của đợt trước.

@@ -40,15 +40,18 @@ export function RuntimeChart({
   height = 374,
   showExport = true,
   seriesList = false,
+  onSelectDatum,
 }: {
   option: EChartsOption;
   label: string;
   height?: number;
   showExport?: boolean;
   seriesList?: boolean;
+  onSelectDatum?: (datum: unknown) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
+  const datumSelection = useRef(onSelectDatum);
   const copy = useChartText();
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -74,6 +77,10 @@ export function RuntimeChart({
       : [];
 
   useLayoutEffect(() => {
+    datumSelection.current = onSelectDatum;
+  }, [onSelectDatum]);
+
+  useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     let observer: ResizeObserver | undefined;
@@ -82,6 +89,7 @@ export function RuntimeChart({
       .then(({ init }) => {
         if (disposed) return;
         chart.current = init(element, undefined, { renderer: "svg" });
+        chart.current.on("click", ({ data }) => datumSelection.current?.(data));
         chart.current.on("legendselectchanged", (event) => {
           const { selected } = event as unknown as {
             selected: Record<string, boolean>;

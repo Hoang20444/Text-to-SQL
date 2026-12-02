@@ -369,6 +369,16 @@ const chartCopy = {
   "Đơn vị trên biểu đồ": "Chart units",
   "Tất cả đơn vị": "All units",
   "Đường ngắt tại mốc thiếu dữ liệu.": "Gaps mark periods with missing values.",
+  "Thiếu thành phần cộng gộp.": "Stack has missing components.",
+  "Mốc thiếu thành phần được để trống để tránh hiện tổng thiếu.":
+    "Periods with missing components are left blank to avoid showing incomplete totals.",
+  "Không có mốc nào đủ thành phần để xếp chồng.":
+    "No period has all components needed to build a stack.",
+  "Mỗi trục dùng đơn vị và thang đo riêng.":
+    "Each axis uses its own unit and scale.",
+  "Tổng trong kết quả": "Total in result",
+  "Chưa có số liệu": "No value",
+  "Tỷ trọng trong kết quả": "Share of result",
   "Tải ảnh chỉ số": "Download KPI image",
   "Đang tạo ảnh chỉ số…": "Preparing KPI image…",
   "Không xuất được ảnh chỉ số. Hãy thử lại.":
@@ -449,6 +459,9 @@ function ChartPlot({
           : undefined
     : undefined;
   const timed = spec.type === "line" || spec.type === "area";
+  const stacking = spec.type === "stacked-bar" || stackArea;
+  const incompleteStack =
+    stacking && allPoints.some((point) => point.series.includes(null));
   const grain = timeBucket ?? observedCalendarGrain(allPoints);
   const gap =
     timed &&
@@ -504,6 +517,15 @@ function ChartPlot({
     style: "percent",
     maximumFractionDigits: 1,
   });
+  if (
+    incompleteStack &&
+    allPoints.every((point) => point.series.includes(null))
+  )
+    return (
+      <Notice tone="warning">
+        {copy("Không có mốc nào đủ thành phần để xếp chồng.")}
+      </Notice>
+    );
   return (
     <div
       className={shares ? "bi-chart-share-layout" : "bi-chart-native-layout"}
@@ -525,6 +547,11 @@ function ChartPlot({
           </Field>
         </div>
       )}
+      {filterByUnit && !chosenUnit && (
+        <p className="bi-chart-gap-note">
+          {copy("Mỗi trục dùng đơn vị và thang đo riêng.")}
+        </p>
+      )}
       <RuntimeChart
         option={option}
         label={spec.title}
@@ -532,13 +559,22 @@ function ChartPlot({
         showExport={showExport}
         seriesList={seriesList}
       />
-      {gap && (
+      {incompleteStack ? (
         <p className="bi-chart-gap-note">
-          {copy("Đường ngắt tại mốc thiếu dữ liệu.")}
+          {copy("Mốc thiếu thành phần được để trống để tránh hiện tổng thiếu.")}
         </p>
+      ) : (
+        gap && (
+          <p className="bi-chart-gap-note">
+            {copy("Đường ngắt tại mốc thiếu dữ liệu.")}
+          </p>
+        )
       )}
       {shares && (
-        <dl className="bi-chart-shares" aria-label={copy(chartLabels.pie)}>
+        <dl
+          className="bi-chart-shares"
+          aria-label={copy("Tỷ trọng trong kết quả")}
+        >
           {data.map((point, index) => (
             <div key={point.index}>
               <dt>
@@ -677,7 +713,8 @@ export function Visualization({
     spec.type !== "grouped-bar" &&
     x?.semanticRole !== "TIME" &&
     !["DATE", "TIMESTAMP"].includes(x?.dataType ?? "");
-  const allPoints = useRanking ? rankChartPoints(points) : points;
+  const shareChart = spec.type === "pie" || spec.type === "donut";
+  const allPoints = useRanking || shareChart ? rankChartPoints(points) : points;
   const pageSize = width < 420 ? 6 : compact ? 8 : 12;
   const lastPage = Math.max(0, Math.ceil(points.length / pageSize) - 1);
   const visiblePage = isBar ? Math.min(page, lastPage) : 0;
@@ -940,7 +977,15 @@ export function Visualization({
                 <div className="number-chart bi-chart-kpi" key={series.column}>
                   <div>
                     <small>{series.label}</small>
-                    <strong>{formatValue(value, column, numberLocale)}</strong>
+                    <strong
+                      className={
+                        value == null ? "bi-chart-kpi-empty" : undefined
+                      }
+                    >
+                      {value == null
+                        ? copy("Chưa có số liệu")
+                        : formatValue(value, column, numberLocale)}
+                    </strong>
                     {column?.unit && (
                       <span className="bi-chart-unit">{column.unit}</span>
                     )}

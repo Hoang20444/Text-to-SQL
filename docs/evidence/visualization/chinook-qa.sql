@@ -58,9 +58,9 @@ ORDER BY
 -- Ba quốc gia đóng góp bao nhiêu vào doanh số từng tháng trong năm 2025?
 SELECT
   DATE_TRUNC('month', invoice_date)::date AS period,
-  SUM(total) FILTER (WHERE billing_country = 'USA') AS usa,
-  SUM(total) FILTER (WHERE billing_country = 'Canada') AS canada,
-  SUM(total) FILTER (WHERE billing_country = 'France') AS france
+  COALESCE(SUM(total) FILTER (WHERE billing_country = 'USA'), 0) AS usa,
+  COALESCE(SUM(total) FILTER (WHERE billing_country = 'Canada'), 0) AS canada,
+  COALESCE(SUM(total) FILTER (WHERE billing_country = 'France'), 0) AS france
 FROM invoice
 WHERE invoice_date >= DATE '2025-01-01' AND invoice_date < DATE '2026-01-01'
 GROUP BY 1
