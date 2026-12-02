@@ -310,6 +310,7 @@ public class QueryService {
       QueryDeadline.check();
       var result = runReadOnly(w, validated.sql(), limit, report ? q : null);
       QueryDeadline.check();
+      describeCompiledResult(result, context, compiled);
       q.put("result", result);
       q.put(
           "chart",
@@ -320,6 +321,26 @@ public class QueryService {
       recordFailure(q, w, e);
     }
     return finish(q, start);
+  }
+
+  /** Match units only when the compiler can tie a selected alias to its approved formula. */
+  private static void describeCompiledResult(
+      Map<String, Object> result, Map<String, Object> context, SemanticCompiler.Compiled compiled) {
+    var units = new HashMap<String, String>();
+    for (var metric : Json.objects(context.get("metrics"))) {
+      String name = Json.str(metric, "name");
+      if (compiled.metrics().contains(name)) units.put(name, Json.str(metric, "unit").strip());
+    }
+    for (var column : Json.objects(result.get("columns"))) {
+      String name = Json.str(column, "name");
+      if (units.containsKey(name)) {
+        column.put("semanticRole", "METRIC");
+        if (!units.get(name).isBlank()) column.put("unit", units.get(name));
+      } else if (compiled.dimensions().contains(name)
+          && !"TIME".equals(column.get("semanticRole"))) {
+        column.put("semanticRole", "DIMENSION");
+      }
+    }
   }
 
   private static final Set<String> FILTER_OPERATORS =

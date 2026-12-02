@@ -267,6 +267,40 @@ class QueryIntegrationTest {
   }
 
   @Test
+  void hydratesAnExtendedChartFromActualWarehouseColumns() throws Exception {
+    var candidate =
+        Json.read(
+            FakeAi.candidate(
+                "SELECT country, is_paid, SUM(amount) AS total_amount FROM sales.orders"
+                    + " GROUP BY country, is_paid ORDER BY country, is_paid"));
+    candidate.put(
+        "chartRecommendation",
+        Json.obj(
+            "type", "heatmap",
+            "title", "Doanh thu theo quốc gia và thanh toán",
+            "x", "country",
+            "group", "IS_PAID",
+            "series", List.of(Json.obj("column", "total_amount", "label", "Doanh thu"))));
+    AI.body.set(Json.write(candidate));
+
+    var result =
+        ask(TestJwt.analyst(), question("pg"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("SUCCESS"))
+            .andExpect(jsonPath("$.chart.type").value("heatmap"))
+            .andExpect(jsonPath("$.chart.group").value("is_paid"))
+            .andExpect(jsonPath("$.result.rows[1].total_amount").value("100.00"))
+            .andReturn();
+    String queryId = Json.str(Json.read(result.getResponse().getContentAsString()), "queryId");
+    mvc.perform(
+            get("/api/v1/query/" + queryId)
+                .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(TestJwt.analyst())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.chart.group").value("is_paid"))
+        .andExpect(jsonPath("$.result.columns[1].dataType").value("BOOLEAN"));
+  }
+
+  @Test
   void csvExportIsOwnerOnlyAndAudited() throws Exception {
     String body =
         ask(TestJwt.analyst(), question("pg")).andReturn().getResponse().getContentAsString();

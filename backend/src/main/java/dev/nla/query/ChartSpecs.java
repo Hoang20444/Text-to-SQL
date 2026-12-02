@@ -22,8 +22,42 @@ import java.util.Set;
  */
 final class ChartSpecs {
   static final Set<String> TYPES =
-      Set.of("table", "number", "bar", "grouped-bar", "line", "area", "pie");
+      Set.of(
+          "table",
+          "number",
+          "bar",
+          "column",
+          "grouped-bar",
+          "stacked-bar",
+          "line",
+          "area",
+          "pie",
+          "donut",
+          "scatter",
+          "histogram",
+          "heatmap",
+          "bubble",
+          "combo",
+          "treemap",
+          "waterfall",
+          "pareto",
+          "box",
+          "funnel",
+          "bump",
+          "candlestick",
+          "anomaly",
+          "calendar");
   static final Set<String> NUMERIC = Set.of("INTEGER", "BIGINT", "DECIMAL", "FLOAT");
+  private static final Set<String> TIME_TYPES = Set.of("DATE", "TIMESTAMP");
+  private static final Set<String> NUMERIC_X = Set.of("scatter", "bubble");
+  private static final Set<String> TIME_X = Set.of("bump", "candlestick", "anomaly", "calendar");
+  private static final Set<String> OPTIONAL_X = Set.of("number", "histogram", "box");
+  private static final Set<String> REQUIRED_GROUP = Set.of("heatmap", "bump");
+  private static final Set<String> OPTIONAL_GROUP = Set.of("treemap", "grouped-bar", "stacked-bar");
+  private static final Set<String> REQUIRED_ORDER = Set.of("waterfall", "funnel");
+  private static final Set<String> SHARED_AXIS =
+      Set.of("grouped-bar", "stacked-bar", "line", "area", "candlestick");
+  private static final int MAX_SERIES = 50;
   static final String DEFAULT_TITLE = "Kết quả truy vấn";
   static final int MAX_TITLE = 500;
   static final int MAX_LABEL = 500;
@@ -44,9 +78,9 @@ final class ChartSpecs {
             + (dimensions.isEmpty() ? "" : " theo " + String.join(", ", dimensions));
     var series = metrics.stream().map(m -> Json.obj("column", m, "label", m)).toList();
     if (dimensions.isEmpty())
-      return metrics.size() == 1
+      return metrics.size() <= 6
           ? chart("number", title, null, series, null)
-          : table(title, "Nhiều chỉ số không có chiều phân tích; hiển thị dạng bảng.");
+          : table(title, "Tối đa sáu chỉ số có thể hiển thị dưới dạng thẻ.");
     if (dimensions.size() > 1)
       return table(title, "Nhiều chiều phân tích cùng lúc; hiển thị dạng bảng.");
     String x = dimensions.get(0);
@@ -64,7 +98,10 @@ final class ChartSpecs {
     var spec = Json.map(recommendation);
     String title = title(spec.get("title"));
     // One numeric value is shown as a KPI card whatever the AI suggested (US-4.3 AC1).
-    if (rows.size() == 1 && columns.size() == 1 && numeric(columns.get(0)))
+    if (rows.size() == 1
+        && columns.size() == 1
+        && numeric(columns.get(0))
+        && number(rows.getFirst().get(Json.str(columns.getFirst(), "name"))) != null)
       return chart("number", title, null, List.of(series(columns.get(0), null)), null);
     if (!(recommendation instanceof Map<?, ?>))
       return table(title, "AI không gợi ý biểu đồ; hiển thị dạng bảng.");
@@ -79,15 +116,15 @@ final class ChartSpecs {
               : null);
     if (rows.isEmpty()) return table(title, "Không có dòng dữ liệu để vẽ biểu đồ.");
 
-    Map<String, Object> x = null;
-    if (spec.get("x") != null) {
-      x = column(columns, spec.get("x"));
-      if (x == null)
-        return table(title, "Cột trục X '" + spec.get("x") + "' không có trong kết quả.");
-    }
-    if (!(spec.get("series") instanceof List<?> requested) || requested.isEmpty())
+    var x = column(columns, spec.get("x"));
+    if (x == null && spec.get("x") instanceof String name)
+      return table(title, "Cột trục X '" + name + "' không có trong kết quả.");
+    if (!(spec.get("series") instanceof List<?> requested)
+        || requested.isEmpty()
+        || requested.size() > MAX_SERIES)
       return table(title, "Biểu đồ " + type + " cần ít nhất một cột số liệu.");
     List<Map<String, Object>> series = new ArrayList<>();
+    Set<String> units = new HashSet<>();
     Set<String> used = new HashSet<>();
     if (x != null) used.add(Json.str(x, "name"));
     for (Object item : requested) {
@@ -101,59 +138,101 @@ final class ChartSpecs {
         return table(
             title,
             "Cột '" + name + "' kiểu " + col.get("dataType") + " không phải số nên không vẽ được.");
-      if (rows.stream().allMatch(r -> r.get(name) == null))
+      if (rows.stream().noneMatch(r -> number(r.get(name)) != null))
         return table(title, "Cột '" + name + "' không có giá trị nào để vẽ.");
+      String unit = Json.str(col, "unit").strip();
+      if (!unit.isEmpty()) units.add(unit);
       series.add(series(col, wanted.get("label")));
     }
 
-    String problem = shape(type, x, series, rows);
+    var group = column(columns, spec.get("group"));
+    var order = column(columns, spec.get("order"));
+    String problem = shape(type, x, group, order, series, rows, units, used);
     if (problem != null) return table(title, problem);
-    return chart(type, title, type.equals("number") ? null : Json.str(x, "name"), series, null);
+    String xName = x == null || type.equals("number") ? null : Json.str(x, "name");
+    var chosen = chart(type, title, xName, series, null);
+    if (group != null && (REQUIRED_GROUP.contains(type) || OPTIONAL_GROUP.contains(type)))
+      chosen.put("group", group.get("name"));
+    if (order != null && numeric(order) && !used.contains(Json.str(order, "name")))
+      chosen.put("order", order.get("name"));
+    if (type.equals("histogram")
+        && spec.get("bins") instanceof Integer bins
+        && bins >= 2
+        && bins <= 40) chosen.put("bins", bins);
+    return chosen;
   }
 
   /** Shape rules of ChartSpec per type; null when the chart fits. */
   private static String shape(
       String type,
       Map<String, Object> x,
+      Map<String, Object> group,
+      Map<String, Object> order,
       List<Map<String, Object>> series,
-      List<Map<String, Object>> rows) {
-    switch (type) {
-      case "number" -> {
-        if (rows.size() != 1 || series.size() != 1)
-          return "Thẻ số liệu chỉ dùng cho một giá trị duy nhất (1 dòng, 1 cột số).";
-        return null;
-      }
-      case "bar", "pie" -> {
-        if (x == null) return "Biểu đồ " + type + " cần cột danh mục cho trục X.";
-        if (series.size() != 1)
-          return "Biểu đồ " + type + " chỉ vẽ một cột số liệu; dùng grouped-bar cho nhiều cột.";
-        if (type.equals("pie")) return pie(rows, Json.str(series.get(0), "column"));
-        return null;
-      }
-      case "grouped-bar", "line", "area" -> {
-        if (x == null) return "Biểu đồ " + type + " cần cột cho trục X.";
-        if (type.equals("grouped-bar") && series.size() < 2)
-          return "Biểu đồ cột ghép cần ít nhất hai cột số liệu.";
-        return null;
-      }
-      default -> {
-        return "Loại biểu đồ '" + type + "' không được hỗ trợ.";
-      }
-    }
+      List<Map<String, Object>> rows,
+      Set<String> units,
+      Set<String> used) {
+    if (x == null && !OPTIONAL_X.contains(type)) return "Biểu đồ " + type + " cần cột cho trục X.";
+    if (NUMERIC_X.contains(type) && !numeric(x))
+      return "Biểu đồ " + type + " cần cột số liệu cho trục X.";
+    if (TIME_X.contains(type)
+        && !TIME_TYPES.contains(Json.str(x, "dataType"))
+        && !Json.str(x, "semanticRole").equals("TIME"))
+      return "Biểu đồ " + type + " cần cột ngày hoặc thời điểm cho trục X.";
+    if (REQUIRED_GROUP.contains(type) && group == null)
+      return "Biểu đồ " + type + " cần thêm cột nhóm.";
+    if (group != null
+        && (REQUIRED_GROUP.contains(type) || OPTIONAL_GROUP.contains(type))
+        && used.contains(Json.str(group, "name")))
+      return "Cột nhóm phải khác cột trục và cột số liệu.";
+    if (REQUIRED_ORDER.contains(type)
+        && (order == null || !numeric(order) || used.contains(Json.str(order, "name"))))
+      return "Biểu đồ " + type + " cần cột số riêng để xác định thứ tự.";
+    if (SHARED_AXIS.contains(type) && units.size() > 1)
+      return "Các cột chung trục số liệu cần cùng đơn vị.";
+    int count = series.size();
+    return switch (type) {
+      case "number" ->
+          rows.size() == 1 && count <= 6 ? null : "Thẻ số liệu cần một dòng và tối đa sáu chỉ số.";
+      case "grouped-bar", "stacked-bar" ->
+          group == null
+              ? count >= 2 ? null : requiredSeries(type, 2, true)
+              : count == 1 ? null : requiredSeries(type, 1, false);
+      case "bubble", "combo" -> count == 2 ? null : requiredSeries(type, 2, false);
+      case "candlestick" -> count == 4 ? null : requiredSeries(type, 4, false);
+      case "line", "area" -> null;
+      case "pie", "donut", "treemap", "pareto", "funnel" ->
+          count == 1
+              ? shareProblem(type, rows, Json.str(series.getFirst(), "column"))
+              : requiredSeries(type, 1, false);
+      default -> count == 1 ? null : requiredSeries(type, 1, false);
+    };
   }
 
-  /** A pie only makes sense for parts of a whole: no negative values and something to share. */
-  private static String pie(List<Map<String, Object>> rows, String column) {
-    BigDecimal total = BigDecimal.ZERO;
+  private static String requiredSeries(String type, int count, boolean minimum) {
+    return "Biểu đồ " + type + " cần " + (minimum ? "ít nhất " : "") + count + " cột số liệu.";
+  }
+
+  /** Parts of a whole or sizes need nonnegative data with some positive value. */
+  private static String shareProblem(String type, List<Map<String, Object>> rows, String column) {
+    boolean positive = false;
     for (var row : rows) {
-      Object value = row.get(column);
+      BigDecimal value = number(row.get(column));
       if (value == null) continue;
-      BigDecimal number = new BigDecimal(value.toString());
-      if (number.signum() < 0)
-        return "Biểu đồ tròn không vẽ được giá trị âm ở cột '" + column + "'.";
-      total = total.add(number);
+      if (value.signum() < 0)
+        return "Biểu đồ " + type + " không dùng giá trị âm ở cột '" + column + "'.";
+      positive |= value.signum() > 0;
     }
-    return total.signum() == 0 ? "Biểu đồ tròn cần tổng giá trị lớn hơn 0." : null;
+    return positive ? null : "Biểu đồ " + type + " cần ít nhất một giá trị lớn hơn 0.";
+  }
+
+  private static BigDecimal number(Object candidate) {
+    if (!(candidate instanceof Number) && !(candidate instanceof String)) return null;
+    try {
+      return new BigDecimal(candidate.toString());
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
   }
 
   /** Exact name first, then case-insensitive: PostgreSQL folds unquoted aliases to lower case. */

@@ -88,20 +88,19 @@ Kết quả được lưu snapshot có giới hạn; GET trang sau và CSV đọ
 
 ## ChartSpec
 
-`{type, title, x?:string, series: [{column:string,label:string}], reason?:string}`.
+`{type, title, x?:string, series: [{column:string,label:string}], reason?:string, group?:string, order?:string, bins?:integer}`.
 
-`type`: table / number / bar / grouped-bar / line / area / pie. `x` và series.column phải tồn tại trong result. table có series=[]; number có một metric scalar; bar/pie có dimension + metric; line/area ưu tiên time + metric; grouped-bar có dimension + nhiều metrics đơn vị tương thích. Không trộn tiền và số đơn hàng trên cùng một trục như một số ảnh minh họa.
+Các kiểu cùng yêu cầu cột và cách dựng được liệt kê trong [Danh mục trực quan hóa](visualization-levels.md). `x`, `group`, `order` và `series[].column` dùng tên cột thật của kết quả. Histogram có thể nhận `bins` từ 2 đến 40. Table có `series=[]`. Bar giữ dạng thanh ngang và column là cột dọc.
 
 Python recommendation dùng cùng cấu trúc nhưng Java quyết định chart cuối sau khi kiểm tra shape/type/units; không hợp lệ thì table với reason. FE validate allowlist lần nữa. Không executable JS, HTML/component hay callback từ AI.
 
 Quy tắc Java đang áp dụng (T-4.3.2), cho cả `POST /query` và `semantic-query`:
-- `Query.chart` của truy vấn SUCCESS luôn là ChartSpec dựng lại chỉ từ các field allowlist (`type,title,x?,series,reason?`); field lạ trong recommendation bị bỏ.
-- Kết quả đúng 1 dòng × 1 cột số → `number` (thẻ KPI), bất kể AI gợi ý gì.
-- `x` và `series[].column` được đối chiếu tên cột result (chính xác trước, sau đó không phân biệt hoa thường nếu chỉ khớp một cột) và trả về tên cột thật; thiếu cột, cột lặp, series không phải INTEGER/BIGINT/DECIMAL/FLOAT hoặc toàn NULL → `table`.
-- Theo type: `number` cần 1 dòng + 1 series; `bar`/`pie` cần `x` + đúng 1 series; `pie` không nhận giá trị âm và tổng phải > 0; `grouped-bar` cần `x` + ≥2 series; `line`/`area` cần `x` + ≥1 series. Result rỗng, type ngoài allowlist hoặc không có recommendation → `table`.
+- `Query.chart` của truy vấn SUCCESS chỉ chứa các field khai báo trong ChartSpec. Một giá trị số thực tế trong kết quả đúng 1 dòng × 1 cột được hiển thị bằng KPI. Chọn dạng thẻ cho một dòng tổng hợp với tối đa sáu cột số.
+- Java ưu tiên tên cột chính xác và chấp nhận tên không phân biệt hoa thường khi chỉ khớp một cột. Cột bắt buộc bị thiếu, cột lặp, chuỗi số liệu không có giá trị số, sai số lượng chuỗi hoặc sai kiểu trục cơ bản dẫn đến dạng bảng.
+- Scatter/bubble cần trục X số. Candlestick/bump/anomaly/calendar cần trục ngày hoặc thời điểm. Heatmap/bump cần cột nhóm riêng. Cột nhóm/chồng nhận một chỉ số cùng cột nhóm hoặc nhiều chuỗi số. Waterfall/funnel cần cột số xác định thứ tự. Pie/donut, treemap, Pareto và funnel cần các giá trị không âm và ít nhất một giá trị dương.
+- Các biểu đồ dùng chung trục số liệu từ chối nhiều đơn vị đã biết khác nhau. Đơn vị của truy vấn ngữ nghĩa do compiler xác định từ metric đã duyệt. Giao diện kiểm tra thêm snapshot, thứ tự, biểu diễn số, grain và điều kiện tính toán của từng biểu đồ.
 - `title` rỗng hoặc dài hơn 500 ký tự → "Kết quả truy vấn"; `label` rỗng hoặc dài hơn 500 → label cột. `reason` là tiếng Việt, chỉ có khi phải chuyển về `table` (hoặc khi recommendation `table` tự mang reason hợp lệ ≤1000 ký tự).
-- `semantic-query` không gọi AI: Java tự đề xuất trước khi kiểm tra như trên — không có dimension + 1 metric → `number`; 1 dimension TIME → `line`; 1 dimension khác → `bar` (1 metric) hoặc `grouped-bar` (nhiều metric); nhiều metric không dimension hoặc ≥2 dimension → `table` với reason.
-- Chưa kiểm tra đơn vị vì result column chưa mang `unit`; khi adapter bổ sung `unit`, grouped-bar/line/area với đơn vị khác nhau phải chuyển `table`.
+- `semantic-query` không gọi AI: Java tự đề xuất trước khi kiểm tra như trên — không có dimension + 1–6 metric → `number`; 1 dimension TIME → `line`; 1 dimension khác → `bar` (1 metric) hoặc `grouped-bar` (nhiều metric); hơn sáu metric không dimension hoặc ≥2 dimension → `table` với reason.
 
 ## List convention
 

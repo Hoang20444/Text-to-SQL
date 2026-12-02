@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** T-4.3.2, US-4.3 AC2: the AI chart suggestion is checked against the real result. */
 class ChartSpecsTest {
@@ -200,5 +202,145 @@ class ChartSpecsTest {
     var chart = ChartSpecs.decide(spec, byCountry());
     assertThat(chart.get("title")).isEqualTo(ChartSpecs.DEFAULT_TITLE);
     assertThat(Json.objects(chart.get("series")).get(0).get("label")).isEqualTo("revenue");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"column", "donut", "pareto", "treemap", "box"})
+  void acceptsAdditionalViewsOfARealCategoryMeasure(String type) {
+    assertThat(ChartSpecs.decide(rec(type, "country", "revenue"), byCountry()))
+        .containsEntry("type", type)
+        .containsEntry("x", "country");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"heatmap", "bump"})
+  void checksRequiredGroupsAgainstActualResultAliases(String type) {
+    var output = extendedResult();
+    var spec = rec(type, "day", "revenue");
+    spec.put("group", "COUNTRY");
+    assertThat(ChartSpecs.decide(spec, output))
+        .containsEntry("type", type)
+        .containsEntry("group", "country");
+    spec.put("group", "revenue");
+    assertThat(ChartSpecs.decide(spec, output)).containsEntry("type", "table");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"waterfall", "funnel"})
+  void orderedStagesRequireAnExplicitSeparateNumericColumn(String type) {
+    var output = extendedResult();
+    var spec = rec(type, "country", "revenue");
+    assertThat(ChartSpecs.decide(spec, output)).containsEntry("type", "table");
+    spec.put("order", "DAY");
+    assertThat(ChartSpecs.decide(spec, output)).containsEntry("type", "table");
+    spec.put("order", "ORDERS");
+    assertThat(ChartSpecs.decide(spec, output))
+        .containsEntry("type", type)
+        .containsEntry("order", "orders");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"anomaly", "calendar"})
+  void recognizesTypedTimelineOutputs(String type) {
+    assertThat(ChartSpecs.decide(rec(type, "day", "revenue"), extendedResult()))
+        .containsEntry("type", type);
+    assertThat(ChartSpecs.decide(rec(type, "country", "revenue"), extendedResult()))
+        .containsEntry("type", "table");
+  }
+
+  @Test
+  void validatesNumericCoordinatesAndRequiredSeries() {
+    var output = extendedResult();
+    assertThat(ChartSpecs.decide(rec("scatter", "orders", "revenue"), output))
+        .containsEntry("type", "scatter");
+    assertThat(ChartSpecs.decide(rec("scatter", "country", "revenue"), output))
+        .containsEntry("type", "table");
+    assertThat(ChartSpecs.decide(rec("bubble", "orders", "revenue"), output))
+        .containsEntry("type", "table");
+    assertThat(ChartSpecs.decide(rec("bubble", "orders", "revenue", "weight"), output))
+        .containsEntry("type", "bubble");
+    assertThat(ChartSpecs.decide(rec("combo", "day", "orders", "revenue"), output))
+        .containsEntry("type", "combo");
+    assertThat(ChartSpecs.decide(rec("candlestick", "day", "orders", "revenue", "weight"), output))
+        .containsEntry("type", "table");
+    assertThat(
+            ChartSpecs.decide(
+                rec("candlestick", "day", "revenue", "high", "low", "weight"), output))
+        .containsEntry("type", "candlestick");
+    assertThat(ChartSpecs.decide(rec("stacked-bar", "day", "revenue", "weight"), output))
+        .containsEntry("type", "stacked-bar");
+  }
+
+  @Test
+  void validatesHistogramBinsAndRejectsMixedKnownUnitsOnOneAxis() {
+    var spec = rec("histogram", null, "revenue");
+    spec.put("bins", 12);
+    assertThat(ChartSpecs.decide(spec, byCountry()))
+        .containsEntry("type", "histogram")
+        .containsEntry("bins", 12);
+    spec.put("bins", 41);
+    assertThat(ChartSpecs.decide(spec, byCountry()))
+        .containsEntry("type", "histogram")
+        .doesNotContainKey("bins");
+
+    var result = byCountry();
+    Json.objects(result.get("columns")).get(1).put("unit", "BRL");
+    Json.objects(result.get("columns")).get(2).put("unit", "đơn");
+    assertThat(ChartSpecs.decide(rec("stacked-bar", "country", "revenue", "orders"), result))
+        .containsEntry("type", "table");
+  }
+
+  @Test
+  void avoidsAnEmptyKpiOrMalformedNumericHint() {
+    var scalar =
+        Json.obj(
+            "columns", List.of(col("value", "FLOAT")), "rows", List.of(Json.obj("value", null)));
+    assertThat(ChartSpecs.decide(rec("number", null, "value"), scalar))
+        .containsEntry("type", "table");
+  }
+
+  private static Map<String, Object> extendedResult() {
+    return Json.obj(
+        "columns",
+        List.of(
+            col("country", "STRING"),
+            col("day", "DATE"),
+            col("revenue", "DECIMAL"),
+            col("orders", "INTEGER"),
+            col("weight", "DECIMAL"),
+            col("high", "DECIMAL"),
+            col("low", "DECIMAL")),
+        "rows",
+        List.of(
+            Json.obj(
+                "country",
+                "VN",
+                "day",
+                "2026-01-01",
+                "revenue",
+                "5",
+                "orders",
+                1,
+                "weight",
+                "6",
+                "high",
+                "7",
+                "low",
+                "4"),
+            Json.obj(
+                "country",
+                "CA",
+                "day",
+                "2026-01-02",
+                "revenue",
+                "6",
+                "orders",
+                2,
+                "weight",
+                "5",
+                "high",
+                "7",
+                "low",
+                "4")));
   }
 }

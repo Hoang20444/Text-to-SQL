@@ -1,5 +1,11 @@
 # Nhật ký triển khai
 
+## 2026-12-02 14:55 UTC+07 · Trực quan hóa · Backend · module/analytics-report-and-charts
+
+Commit `feat(backend): validate chart types against result columns`.
+
+- Java kiểm kiểu và alias cột, đơn vị và phạm vi series, trả bảng nếu đề xuất không hợp lệ. Hỗ trợ nhóm dài và một dòng nhiều KPI. PASS 45 test Java ChartSpecsTest và QueryIntegrationTest trên stack Testcontainers. Luồng báo cáo tháng đang có dùng chung hạ tầng snapshot, phần truy vấn JDBC thuộc commit báo cáo.
+
 ## 2026-12-02 14:19 UTC+07 · Báo cáo tháng · Frontend · module/analytics-report-and-charts
 
 Commit `feat(frontend): redesign analytics charts and monthly reports`.
