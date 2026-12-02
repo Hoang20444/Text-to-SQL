@@ -50,6 +50,7 @@ import {
   suggestedMetric,
   suggestedOverviewMetrics,
 } from "../lib/reportIntent";
+import { KpiTooltip } from "../components/KpiTooltip";
 import { useReportCopy } from "../lib/reportCopy";
 import { analyzeReportQuery } from "../lib/reportInsights";
 import "./report.css";
@@ -426,26 +427,46 @@ function ReportForm({
         icon={<ChartNoAxesCombined size={21} />}
         className="report-plan"
       >
+        {metricName && date && (
+          <div className="report-query-budget" aria-live="polite">
+            <strong>
+              {2 + overview.length + breakdowns.length + adjustments.length}
+            </strong>
+            <span>{copy("plannedQueries")}</span>
+          </div>
+        )}
         <ol>
           <li>
-            <strong>{copy("overview")}</strong>
+            <div>
+              <strong>{copy("overview")}</strong>
+              <small>{1 + overview.length} SQL</small>
+            </div>
             <span>
               {[metricName, ...overview].filter(Boolean).join(" · ") || "—"}
             </span>
           </li>
           {breakdowns.length > 0 && (
             <li>
-              <strong>{copy("breakdown")}</strong>
+              <div>
+                <strong>{copy("breakdown")}</strong>
+                <small>{breakdowns.length} SQL</small>
+              </div>
               <span>{breakdowns.join(" · ")}</span>
             </li>
           )}
           <li>
-            <strong>{copy("trend")}</strong>
+            <div>
+              <strong>{copy("trend")}</strong>
+              <small>1 SQL</small>
+            </div>
             <span>{date || "—"}</span>
           </li>
           {adjustments.length > 0 && (
             <li>
-              <strong>{copy("adjustment")}</strong>
+              <div>
+                <strong>{copy("adjustment")}</strong>
+                <small>{adjustments.length} SQL</small>
+              </div>
               <span>{adjustments.join(" · ")}</span>
             </li>
           )}
@@ -553,6 +574,29 @@ function SavedReport({
           {technical ? (
             <div className="report-stack">
               <p className="report-evidence-description">{copy("snapshot")}</p>
+              <ol className="report-sql-index" aria-label={copy("plan")}>
+                {report.sections.map((section) => (
+                  <li key={section.id}>
+                    <a href={`#report-part-${encodeURIComponent(section.id)}`}>
+                      {copy(
+                        section.kind === "OVERVIEW"
+                          ? "overview"
+                          : section.kind === "BREAKDOWN"
+                            ? "breakdown"
+                            : section.kind === "TREND"
+                              ? "trend"
+                              : "adjustment",
+                      )}
+                      {section.dimensionLabel && section.kind === "BREAKDOWN"
+                        ? ` · ${section.dimensionLabel}`
+                        : ""}
+                    </a>
+                    <small>
+                      {section.queries.length + section.errors.length} SQL
+                    </small>
+                  </li>
+                ))}
+              </ol>
               {report.sections.map((section) => (
                 <ReportEvidence
                   key={section.id}
@@ -597,9 +641,21 @@ function ReportHeader({ report }: { report: MonthlyReport }) {
   const copy = useReportCopy();
   const context = useWarehouse();
   const total = report.sections.reduce(
-    (sum, section) => sum + section.queries.length,
+    (sum, section) => sum + section.queries.length + section.errors.length,
     0,
   );
+  const successful = report.sections.reduce(
+    (sum, section) =>
+      sum +
+      section.queries.filter((query) => query.status === "SUCCESS").length,
+    0,
+  );
+  const statusLabel =
+    report.status === "SUCCESS"
+      ? "passed"
+      : report.status === "PARTIAL"
+        ? "partial"
+        : "failed";
   const metric = report.metrics.find((item) => item.name === report.metric);
   const formatter = new Intl.DateTimeFormat(navigator.language, {
     dateStyle: "medium",
@@ -667,12 +723,10 @@ function ReportHeader({ report }: { report: MonthlyReport }) {
         )}
       </div>
       <div className="report-status">
-        <Badge
-          status={report.status}
-          label={copy(report.status === "SUCCESS" ? "passed" : "failed")}
-        />
+        <Badge status={report.status} label={copy(statusLabel)} />
         <span>
-          {copy("queryCount")} · {total.toLocaleString(navigator.language)}
+          {successful.toLocaleString(navigator.language)} /{" "}
+          {total.toLocaleString(navigator.language)} {copy("completedQueries")}
         </span>
       </div>
     </header>
@@ -765,7 +819,18 @@ function ReportKpis({
       const value = query.result!.rows[0]?.[column.name];
       const definition = metrics.find((item) => item.name === column.name);
       return (
-        <div className="report-kpi" key={column.name}>
+        <KpiTooltip
+          key={column.name}
+          className="report-kpi"
+          label={definition?.description || column.label}
+          value={
+            value == null
+              ? copy("noRows")
+              : formatValue(value, column, navigator.language)
+          }
+          unit={column.unit || definition?.unit}
+          description={definition?.expression}
+        >
           <span>{definition?.description || column.label}</span>
           <strong>
             {value == null
@@ -775,7 +840,7 @@ function ReportKpis({
           {(column.unit || definition?.unit) && (
             <small>{column.unit || definition?.unit}</small>
           )}
-        </div>
+        </KpiTooltip>
       );
     });
 }
@@ -873,81 +938,83 @@ function ReportEvidence({
   const copy = useReportCopy();
   const heading = useSectionTitle(section);
   return (
-    <Card
-      title={
-        section.dimension
-          ? `${heading} · ${section.dimensionLabel || section.dimension}`
-          : heading
-      }
-      icon={<Code2 size={20} />}
-    >
-      {section.errors.map((error, index) => (
-        <ReportError key={`${error.correlationId}-${index}`} error={error} />
-      ))}
-      {section.queries.map((query) => (
-        <details className="report-sql" key={query.queryId}>
-          <summary>
-            <Badge
-              status={query.status}
-              label={copy(query.status === "SUCCESS" ? "passed" : "failed")}
-            />
-            <strong>
-              {query.selectedMetrics.join(" · ") ||
-                section.metricNames.join(" · ")}
-            </strong>
-            <span>
-              {engineLabel[query.sqlDialect]} ·{" "}
-              {formatDuration(query.latencyMs)}
-            </span>
-          </summary>
-          {query.error && <ReportError error={query.error} />}
-          <dl className="report-context">
-            <div>
-              <dt>{copy("sourceTables")}</dt>
-              <dd>
-                {query.sourceTables
-                  .map((source) => `${source.schema}.${source.name}`)
-                  .join(" · ") || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>{copy("schemaVersion")}</dt>
-              <dd>{query.schemaVersion}</dd>
-            </div>
-            <div>
-              <dt>{copy("semanticVersion")}</dt>
-              <dd>{query.semanticVersion}</dd>
-            </div>
-          </dl>
-          <dl className="report-extra-formulas">
-            {metrics
-              .filter((metric) => query.selectedMetrics.includes(metric.name))
-              .map((metric) => (
-                <div key={metric.name}>
-                  <dt>{metric.description || metric.name}</dt>
-                  <dd>
-                    <code>{metric.expression}</code>
-                    {metric.unit && ` · ${metric.unit}`}
-                  </dd>
-                </div>
-              ))}
-          </dl>
-          {query.executedSql && query.status === "SUCCESS" ? (
-            <SqlBlock sql={query.executedSql} label={copy("execution")} />
-          ) : query.candidateSql ? (
-            <SqlBlock sql={query.candidateSql} label={copy("candidate")} />
-          ) : (
-            <p>{copy("noSql")}</p>
-          )}
-          <Link
-            className="text-link"
-            to={`/query/${encodeURIComponent(query.queryId)}/overview`}
-          >
-            {copy("result")} <ArrowUpRight size={14} />
-          </Link>
-        </details>
-      ))}
-    </Card>
+    <section id={`report-part-${section.id}`} className="report-sql-section">
+      <Card
+        title={
+          section.dimension
+            ? `${heading} · ${section.dimensionLabel || section.dimension}`
+            : heading
+        }
+        icon={<Code2 size={20} />}
+      >
+        {section.errors.map((error, index) => (
+          <ReportError key={`${error.correlationId}-${index}`} error={error} />
+        ))}
+        {section.queries.map((query) => (
+          <details className="report-sql" key={query.queryId}>
+            <summary>
+              <Badge
+                status={query.status}
+                label={copy(query.status === "SUCCESS" ? "passed" : "failed")}
+              />
+              <strong>
+                {query.selectedMetrics.join(" · ") ||
+                  section.metricNames.join(" · ")}
+              </strong>
+              <span>
+                {engineLabel[query.sqlDialect]} ·{" "}
+                {formatDuration(query.latencyMs)}
+              </span>
+            </summary>
+            {query.error && <ReportError error={query.error} />}
+            <dl className="report-context">
+              <div>
+                <dt>{copy("sourceTables")}</dt>
+                <dd>
+                  {query.sourceTables
+                    .map((source) => `${source.schema}.${source.name}`)
+                    .join(" · ") || "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>{copy("schemaVersion")}</dt>
+                <dd>{query.schemaVersion}</dd>
+              </div>
+              <div>
+                <dt>{copy("semanticVersion")}</dt>
+                <dd>{query.semanticVersion}</dd>
+              </div>
+            </dl>
+            <dl className="report-extra-formulas">
+              {metrics
+                .filter((metric) => query.selectedMetrics.includes(metric.name))
+                .map((metric) => (
+                  <div key={metric.name}>
+                    <dt>{metric.description || metric.name}</dt>
+                    <dd>
+                      <code>{metric.expression}</code>
+                      {metric.unit && ` · ${metric.unit}`}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+            {query.executedSql && query.status === "SUCCESS" ? (
+              <SqlBlock sql={query.executedSql} label={copy("execution")} />
+            ) : query.candidateSql ? (
+              <SqlBlock sql={query.candidateSql} label={copy("candidate")} />
+            ) : (
+              <p>{copy("noSql")}</p>
+            )}
+            <Link
+              className="text-link"
+              to={`/query/${encodeURIComponent(query.queryId)}/overview`}
+            >
+              {copy("result")} <ArrowUpRight size={14} />
+            </Link>
+          </details>
+        ))}
+      </Card>
+    </section>
   );
 }
 

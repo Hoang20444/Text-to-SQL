@@ -6,6 +6,17 @@ Trong **Truy vấn**, nhập “Báo cáo doanh thu tháng này” hoặc mở *
 
 Tháng mặc định là tháng lịch hiện tại theo múi giờ dataset. Có thể chọn tháng lịch khác trong form. Ví dụ, dữ liệu Chinook dùng để kiểm thử có dữ liệu tháng 1/2025. Chọn tháng đó để xem doanh thu, xếp hạng quốc gia và diễn biến theo ngày. Dataset chưa khai báo AOV, chiết khấu hoặc hoàn trả sẽ không có các chỉ số tương ứng cho đến khi có metric hợp lệ.
 
+## Chạy và đối chiếu từng câu SQL
+
+1. Mở **Truy vấn → Báo cáo tháng** hoặc nhập **Báo cáo doanh thu tháng này** rồi bấm **Mở báo cáo tháng**. Chọn đúng dataset để form dùng semantic model của nguồn đó.
+2. Chọn metric chính và chiều ngày. Xem công thức và kiểm tra định nghĩa đơn hợp lệ, chiết khấu và hoàn trả. Chọn tháng cần xem và mục bổ sung. Ô **Các phần sẽ chạy** ghi tổng số câu dự kiến và số câu từng phần. Số câu bằng `2 + số chỉ số bổ sung + số chiều phân rã + số chỉ số điều chỉnh`. Hai câu bắt buộc là giá trị tổng quan và chuỗi ngày.
+3. Xác nhận định nghĩa và bấm **Chạy báo cáo**. Với Chinook tháng 1/2025, chọn `total_sales`, `invoice_date`, `invoice_count` và `billing_country`. Kế hoạch có bốn câu. Hai câu đầu tính tổng hóa đơn và số hóa đơn, câu thứ ba phân rã theo quốc gia thanh toán, và câu thứ tư nhóm doanh số theo ngày. Cả bốn lọc từ 01/01 đến trước 01/02, cùng múi giờ và phiên bản cấu hình. Tổng đối chiếu là 37,62 USD từ 7 hóa đơn. Ca Chrome chạy qua SQL Server, ba engine được đối chiếu bằng API.
+4. Xem KPI, đường ngày, phân rã và giải thích từ snapshot. Mở **Chi tiết SQL**, dùng danh mục phía trên để nhảy tới phần tương ứng rồi mở từng câu. **SQL đã thực thi** đi kèm trạng thái, nguồn, phiên bản, công thức, thời gian và liên kết tới kết quả gốc. Khi một phần lỗi, trạng thái và lỗi của phần đó xuất hiện cùng các kết quả đã thành công.
+
+[Kế hoạch trước khi bấm chạy](../evidence/visualization/monthly-report-plan.png) · [Báo cáo và đồ thị](../evidence/visualization/monthly-report.png) · [Mục lục SQL sau khi chạy](../evidence/visualization/monthly-report-sql-index.png).
+
+Cơ chế phân rã này áp dụng cho báo cáo tháng theo metric và dimension của semantic model. Câu hỏi tự do đi qua luồng Text-to-SQL thông thường. Nếu cần phân rã theo một nghiệp vụ khác, báo cáo phải có định nghĩa rõ về grain, kỳ, phép tổng hợp, múi giờ và quy tắc dùng dữ liệu của nghiệp vụ đó.
+
 ## Một câu hỏi trở thành những truy vấn nào
 
 | Phần | Cách lấy dữ liệu |

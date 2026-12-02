@@ -178,3 +178,11 @@ Commit `feat(visualization): improve chart fidelity and verify all tooltips`.
 - Phân tán/bong bóng phóng vùng tập trung bằng thống kê tứ phân vị hoặc kéo từng trục riêng. Trên 25 điểm Ollama đã đối chiếu, chế độ phóng giữ 20 điểm. Phóng thủ công vào dải Y khoảng 5–10 triệu và đổi điểm xem không làm mất zoom.
 - Snapshot tải tối đa hai trang song song, kiểm schema/truncate/thứ tự và giữ giới hạn byte. Resize gộp theo frame, giữ tải renderer theo nhu cầu. Dọn khoảng 267 MiB từ dependency trùng của worktree frontend Sprint 6 và 227 ảnh QA trùng SHA-256. Giữ mã nguồn, dữ liệu và bằng chứng gốc.
 - PASS build, Prettier, 250 Vitest và 73 ca Chrome. Trong đó 22/22 biểu đồ có số liệu trên tooltip thật khi rê chuột, KPI cũng dùng được bằng bàn phím. Kiểm bố cục VI/EN ở 390 px. Chất lượng bản dịch chưa được thẩm định độc lập. Backend Sprint 8 giữ nguyên.
+
+## 2026-12-02 20:28 UTC+07 · FE báo cáo · module/analytics-report-and-charts
+
+Commit `feat(report): surface planned and executed SQL by section`.
+
+- Form báo số câu SQL dự kiến theo từng phần. Tab Chi tiết SQL có mục lục và số câu, snapshot báo cáo ghi số hoàn tất/tổng số và phân biệt trạng thái một phần. KPI có tooltip theo chuẩn biểu đồ và đọc công thức nếu semantic model khai báo.
+- PASS Chrome trên SQL Server Chinook đăng nhập OIDC thật, từ nhận diện câu tiếng Việt đến chạy 4 SQL, 37,62 USD và 7 hóa đơn, xem SQL, mở lại snapshot và bố cục tiếng Anh 390 px. Đối chiếu cùng số liệu trên PostgreSQL và MySQL qua API. Frontend build và 250 Vitest PASS.
+- Luồng tách báo cáo tháng dùng kế hoạch semantic của Java hiện có, mỗi câu có giao dịch đọc riêng. Mã backend giữ nguyên.
