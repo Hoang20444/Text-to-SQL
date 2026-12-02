@@ -68,3 +68,11 @@ Commit `fix(backend): resolve qualified metric columns through query aliases`.
 
 - Nghiệm thu Sprint 8 phát hiện truy vấn metric Chinook qua Workbench lỗi PostgreSQL 42P01 khi công thức dùng cột có schema. Dùng lại patch đã viết trong đợt port trước, ràng buộc đúng table/alias ngay trên AST của JSqlParser. Giữ deny khi namespace hoặc bảng khác.
 - PASS 37 test Java với PostgreSQL, MySQL và SQL Server. Đây là phần nối và chứng thực luồng FE từ Sprint 3, không mở thêm chức năng ngoài backlog.
+
+## 2026-12-02 13:34 UTC+07 · Sprint 8 · FE kiểm chứng tích hợp · module/hoang-sprint-08-release
+
+Commit `fix(frontend): localize selector controls and record release checks`.
+
+- Địa phương hóa điều khiển selector dùng chung, tên trợ năng và phân trang với hai catalog hiện có.
+- PASS Chrome OIDC và so sánh hai run PostgreSQL có dữ liệu thật, lọc nhóm từ chối, kiểm desktop 1440 px và mobile 390 px (không tràn ngang document). Hai run Chinook core ghi 48/48 ở chế độ deterministic.
+- Sprint 5 PASS browser CSV 2 dòng → dataset mới, SQL Import có kiểm tra → 2 dòng, và VIEWER thấy đúng giao diện chỉ đọc ở 390 px. Sprint 6 kiểm thử API tích hợp bằng các kho thật ở ba engine. Phép đo chưa đại diện cho chất lượng Ollama, độ phủ toàn bộ viewport hay kiểm bản dịch bởi người bản ngữ.

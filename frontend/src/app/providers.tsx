@@ -18,6 +18,13 @@ import {
   type WarehouseSelection,
 } from "./warehouseSelection";
 const en: Record<string, string> = {
+  "Trang sau": "Next page",
+  "Trang trước": "Previous page",
+  Trang: "Page",
+  "Không tìm thấy dữ liệu.": "No matching data.",
+  "Danh sách": "Options for",
+  "Tìm theo tên…": "Search by name…",
+  "Chọn một mục": "Select an item",
   "Xem trạng thái truy vấn": "View query status",
   "Đăng nhập lại": "Sign in again",
   "Có lỗi khi tải dữ liệu.": "Could not load data.",

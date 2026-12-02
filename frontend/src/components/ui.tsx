@@ -780,6 +780,7 @@ export function AsyncSelect<T>({
   getOptionDescription?: (item: T) => string;
   disabled?: boolean;
 }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1);
@@ -820,9 +821,7 @@ export function AsyncSelect<T>({
         onClick={() => setOpen(!open)}
       >
         <span className="selector-value">
-          {value
-            ? (getValueLabel || getLabel)(value)
-            : `Chọn ${label.toLowerCase()}`}
+          {value ? (getValueLabel || getLabel)(value) : t("Chọn một mục")}
         </span>
         <span aria-hidden="true">⌄</span>
       </Button>
@@ -868,13 +867,13 @@ export function AsyncSelect<T>({
         >
           <input
             autoFocus
-            aria-label={`Tìm ${label}`}
+            aria-label={`${t("Tìm kiếm")} · ${label}`}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Tìm theo tên…"
+            placeholder={t("Tìm theo tên…")}
           />
           {result.isPending ? (
             <Loading />
@@ -885,7 +884,11 @@ export function AsyncSelect<T>({
             />
           ) : (
             <>
-              <div id={listId} role="listbox" aria-label={`Danh sách ${label}`}>
+              <div
+                id={listId}
+                role="listbox"
+                aria-label={`${t("Danh sách")} ${label}`}
+              >
                 {result.data?.items.map((item) => (
                   <button
                     type="button"
@@ -917,19 +920,21 @@ export function AsyncSelect<T>({
                 ))}
               </div>
               {result.data?.items.length === 0 && (
-                <p>Không tìm thấy dữ liệu.</p>
+                <p>{t("Không tìm thấy dữ liệu.")}</p>
               )}
               <div className="inline-actions">
                 <Button
-                  aria-label={`Trang trước ${label}`}
+                  aria-label={`${t("Trang trước")} ${label}`}
                   disabled={page === 1}
                   onClick={() => setPage(page - 1)}
                 >
                   <ArrowLeft size={15} />
                 </Button>
-                <span>Trang {page}</span>
+                <span>
+                  {t("Trang")} {page}
+                </span>
                 <Button
-                  aria-label={`Trang sau ${label}`}
+                  aria-label={`${t("Trang sau")} ${label}`}
                   disabled={!result.data || page >= result.data.totalPages}
                   onClick={() => setPage(page + 1)}
                 >
