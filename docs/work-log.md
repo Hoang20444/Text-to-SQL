@@ -227,3 +227,11 @@ Commit `refactor(frontend): simplify the visualization workbench layout`.
 - Tinh chỉnh hạng mục kết quả và biểu đồ đã triển khai từ Sprint 4 (T-4.3.1). Tiêu đề và nhóm thao tác rõ, khung vẽ chiếm hết chiều rộng cột, bớt nền và khung bọc. Thiết lập cột chỉ mở khi cần. Mục xem dữ liệu nguồn hiển thị số dòng và cho mở bảng ngay dưới hình.
 - PASS build, Prettier, 258 Vitest và 73 ca Chrome. Đọc tooltip trên 22/22 loại. Với truy vấn SQL Server qua OIDC, kiểm bàn phím, tiêu điểm, bảng nguồn và xuất SVG trên desktop tiếng Việt 1.440 px và màn tiếng Anh 390 px. Kiểm hiển thị và tương tác song ngữ, chưa có thẩm định bản ngữ độc lập.
 - Lưu 4 ảnh sau kiểm thử tại `docs/evidence/visualization/workbench-layout/`. Biểu đồ dùng renderer, logic ngữ nghĩa và dữ liệu truy vấn đang có.
+
+## 2026-12-02 21:26 UTC+07 · AI và semantic · module/analytics-report-and-charts
+
+Commit `fix(semantic): validate conditional KPIs and index metadata accurately`.
+
+- Sprint 2–3. Chỉ lập chỉ mục từ tên, mô tả, đồng nghĩa và grain thật. Tránh lấy từ trang trí của metadata làm tín hiệu kéo bảng khác vào ngữ cảnh. Giữ cấu hình chọn ví dụ theo contract hiện tại.
+- Business compiler hỗ trợ CASE có kiểu và cột đã kiểm định, lưu AST công thức để tái dùng, tìm đường nối theo tầng với số đường đồng hạng có giới hạn. Hai đường cùng độ dài vẫn trả lỗi mơ hồ. Compiler tham gia kiểm bản nháp semantic-assist. API biên dịch riêng đã được kiểm qua Wren Engine; chưa nối làm caller mới trong Java. Giữ nguyên các đoạn truy vấn metadata kế thừa MCP Toolbox for Databases.
+- PASS 112 test semantic trọng tâm. KPI tổng có điều kiện qua Wren Engine 0.4.0 và tài khoản chỉ đọc khớp đối chứng độc lập trên 24 quốc gia ở PostgreSQL, MySQL và SQL Server. Tìm đường mơ hồ 16 tầng giảm 104,8 xuống 0,4 ms. Lập kế hoạch 100 metric × 35 chiều giảm 51,6 xuống 25,1 ms với SQL bằng nhau. Lập chỉ mục nguội 1.000 bảng giảm 351,5 xuống 213,6 ms. Đây là phép đo CPU thành phần.

@@ -137,6 +137,69 @@ def test_business_rejects_ambiguous_parallel_foreign_keys():
         BusinessCompiler(context, "POSTGRESQL")
 
 
+def layered_model(depth):
+    def table(name):
+        return {"schema": "analytics", "name": name}
+
+    def link(left, right, column="parent_id"):
+        return {
+            "from": {"table": table(left), "column": column},
+            "to": {"table": table(right), "column": "id"},
+            "cardinality": "MANY_TO_ONE",
+        }
+
+    names = [f"node_{i}" for i in range(depth + 1)] + ["goal"]
+    context = {
+        "tables": [
+            {
+                **table(name),
+                "columns": [{"name": col} for col in ("id", "parent_id", "alternate_id")],
+            }
+            for name in names
+        ],
+        "metrics": [
+            {
+                "name": "row_count",
+                "expression": "COUNT(*)",
+                "tableRefs": [table("node_0")],
+                "compatibleDimensions": ["goal_id"],
+            }
+        ],
+        "dimensions": [{"name": "goal_id", "table": table("goal"), "column": "id"}],
+        "relationships": [
+            link(left, right, column)
+            for left, right in zip(names, names[1:-1])
+            for column in ("parent_id", "alternate_id")
+        ],
+    }
+    return context, link
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_business_bounds_join_path_search_in_highly_connected_graph(connected):
+    context, link = layered_model(32)
+    if connected:
+        context["relationships"].append(link("node_32", "goal"))
+    with pytest.raises(DatasetPlanningError, match="SEMANTIC_MODEL_INVALID"):
+        BusinessCompiler(context, "POSTGRESQL")
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_business_uses_unique_shortest_join_despite_longer_alternatives(dialect):
+    context, link = layered_model(5)
+    direct = link("node_0", "goal")
+    context["relationships"].extend([link("node_5", "goal"), direct, deepcopy(direct)])
+    compiler = BusinessCompiler(context, dialect)
+    selection = {"metrics": ["row_count"], "dimensions": ["goal_id"]}
+    original = compiler.compile(selection)
+    compiler.compile({"metrics": ["row_count"]})
+    assert original == compiler.compile(selection)
+    read = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}[dialect]
+    ast = sqlglot.parse_one(original["sql"], read=read)
+    assert [table.name for table in ast.find_all(exp.Table)] == ["node_0", "goal"]
+    assert len(ast.args["joins"]) == 1
+
+
 @pytest.mark.parametrize(
     "expression",
     [
@@ -158,6 +221,33 @@ def test_business_rejects_invalid_measure_expression(expression):
     context["metrics"][0]["expression"] = expression
     with pytest.raises(DatasetPlanningError):
         BusinessCompiler(context, "POSTGRESQL")
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_business_preserves_approved_conditional_net_metric(dialect):
+    context = semantic_context()
+    context["tables"][0]["columns"].extend(
+        [{"name": "cancelled", "dataType": "INTEGER"}, {"name": "discount", "dataType": "DECIMAL"}]
+    )
+    metric = context["metrics"][0]
+    metric["name"] = "net_value"
+    metric["expression"] = (
+        "SUM(CASE WHEN cancelled = 0 THEN amount - COALESCE(discount, 0) ELSE 0 END)"
+    )
+    candidate = BusinessCompiler(context, dialect).compile(
+        {"metrics": ["net_value"], "dimensions": ["channel"]}
+    )
+    read = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}[dialect]
+    ast = sqlglot.parse_one(candidate["sql"], read=read)
+    case = ast.find(exp.Case)
+    assert isinstance(case.parent, exp.Sum)
+    assert {column.name for column in case.find_all(exp.Column)} == {
+        "cancelled",
+        "amount",
+        "discount",
+    }
+    assert all(column.table == "nla_t0" for column in case.find_all(exp.Column))
+    assert candidate["selectedMetrics"] == ["net_value"]
 
 
 @pytest.mark.parametrize(

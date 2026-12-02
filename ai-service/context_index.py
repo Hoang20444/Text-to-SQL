@@ -31,60 +31,6 @@ def schema_fingerprint(context_json: str) -> str:
     return hashlib.sha256(context_json.encode("utf-8")).hexdigest()
 
 
-def describe_schema(context: dict[str, Any]) -> str:
-    """Create a stable, readable snapshot description for diagnostics and retrieval."""
-    lines: list[str] = []
-    for table in context.get("tables", []):
-        name = f"{table.get('schema', '')}.{table.get('name', '')}".strip(".")
-        logical_name = table.get("logicalName") or ""
-        description = table.get("description") or ""
-        grain = table.get("grain") or ""
-        lines.append(
-            f"Table {name}; logical name: {logical_name}; grain: {grain}; "
-            f"description: {description}".rstrip()
-        )
-        for column in table.get("columns", []):
-            line = f"  Column {column.get('name')} ({column.get('dataType')})"
-            detail = column.get("description")
-            synonyms = column.get("synonyms", [])
-            if detail:
-                line += f": {detail}"
-            if synonyms:
-                line += f"; synonyms: {', '.join(synonyms)}"
-            if "nullable" in column:
-                line += f"; nullable: {column.get('nullable')}"
-            lines.append(line)
-    for metric in context.get("metrics", []):
-        lines.append(
-            f"Metric {metric.get('name')}: {metric.get('description', '')}; "
-            f"expression: {metric.get('expression', '')}"
-        )
-    for dimension in context.get("dimensions", []):
-        lines.append(
-            f"Dimension {dimension.get('name')}: {dimension.get('description', '')}; "
-            f"column: {dimension.get('table', {}).get('schema', '')}."
-            f"{dimension.get('table', {}).get('name', '')}.{dimension.get('column', '')}"
-        )
-    for relationship in context.get("relationships", []):
-        left = relationship.get("from", {})
-        right = relationship.get("to", {})
-        lines.append(
-            "Relationship "
-            f"{left.get('table', {}).get('schema', '')}."
-            f"{left.get('table', {}).get('name', '')}.{left.get('column', '')} -> "
-            f"{right.get('table', {}).get('schema', '')}."
-            f"{right.get('table', {}).get('name', '')}.{right.get('column', '')}"
-        )
-    for rule in context.get("businessRules", []):
-        lines.append(f"Business rule: {rule}")
-    for example in context.get("examples", []):
-        lines.append(
-            f"Example ({example.get('sqlDialect')}): {example.get('question')} -> "
-            f"{example.get('sql')}"
-        )
-    return "\n".join(lines)
-
-
 @lru_cache(maxsize=32)
 def _cached_index(fingerprint: str, context_json: str) -> dict[str, Any]:
     """Cache only derived indexes; the key is the exact canonical context snapshot."""
@@ -106,6 +52,15 @@ def _cached_index(fingerprint: str, context_json: str) -> dict[str, Any]:
             {key: item.get(key) for key in ("name", "description", "synonyms", "category")}
         )
 
+    def table_terms(table: dict[str, Any]) -> set[str]:
+        # Format labels and structural values such as "column" and "timestamp"
+        # do not identify a particular table.
+        labels = semantic_terms(table)
+        labels.update(terms([table.get("schema"), table.get("logicalName"), table.get("grain")]))
+        for column in table.get("columns", []):
+            labels.update(semantic_terms(column))
+        return labels
+
     table_keys = [(table.get("schema"), table.get("name")) for table in context.get("tables", [])]
     table_by_key = {
         (table.get("schema"), table.get("name")): table for table in context.get("tables", [])
@@ -125,10 +80,7 @@ def _cached_index(fingerprint: str, context_json: str) -> dict[str, Any]:
         "tableKeys": table_keys,
         "tableByKey": table_by_key,
         "relationshipAdjacency": relationship_adjacency,
-        "tableTerms": [
-            terms(table) | set(normalize_text(describe_schema({"tables": [table]})).split())
-            for table in context.get("tables", [])
-        ],
+        "tableTerms": [table_terms(table) for table in context.get("tables", [])],
         "metricTerms": [semantic_terms(metric) for metric in context.get("metrics", [])],
         "dimensionTerms": [
             semantic_terms(dimension) for dimension in context.get("dimensions", [])
