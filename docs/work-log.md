@@ -1,5 +1,13 @@
 # Nhật ký triển khai
 
+## 2026-12-02 14:18 UTC+07 · Báo cáo tháng · Backend · module/analytics-report-and-charts
+
+Commit `feat(backend): execute monthly reports from approved metrics`.
+
+- Java biên dịch nhiều câu SELECT từ metric và chiều đã xác nhận. Các câu dùng chung kỳ nửa mở, giữ grain từng phép đo, kiểm tra đường nối, lưu SQL thực gửi JDBC và đọc lại snapshot theo quyền truy cập.
+- PASS 29 bài `SemanticModelThreeEngineIntegrationTest` với PostgreSQL, MySQL và SQL Server. Kiểm biên đầu/cuối tháng, bảng điều chỉnh riêng, lưu/mở lại, quyền và đổi phiên bản. QA Chinook tháng 1/2025 trên ba hệ trả 37,62 USD, 7 hóa đơn, 5 nhóm quốc gia và 6 ngày có dữ liệu.
+- Báo cáo dùng cột ngày/giờ địa phương đã chuẩn hóa, mỗi câu có snapshot riêng. Chinook chỉ trình bày các metric đã khai báo. Kiểm thử bảng điều chỉnh dùng fixture tích hợp riêng.
+
 ## 2026-12-02 13:17 UTC+07 · Sprint 1 · Frontend · module/hoang-sprint-01
 
 Commit `fix(frontend): finish sprint 1 OIDC entry and logout`.

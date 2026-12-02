@@ -269,35 +269,37 @@ public class QueryService {
     var compiled =
         new SemanticCompiler(engine, adapters.get(w)::quoteIdentifier)
             .compile(context, metrics, dimensions, filters);
-    // Data may have changed since the model was saved: prove the "one" side of every join used
-    // here again (T-3.3.1), so a key that became duplicated cannot multiply the totals.
-    // Admission before any warehouse work or history (T-6.3.1); the lease is always returned.
-    try (var lease = admission.enter()) {
-      return runCompiled(w, d, engine, context, compiled, metrics, dimensions, filters, limit);
-    }
-  }
-
-  private Map<String, Object> runCompiled(
-      Map<String, Object> w,
-      Map<String, Object> d,
-      String engine,
-      Map<String, Object> context,
-      SemanticCompiler.Compiled compiled,
-      List<String> metrics,
-      List<String> dimensions,
-      List<Map<String, Object>> filters,
-      int limit) {
-    cardinality.verify(w, Json.objects(context.get("tables")), compiled.relationships());
     String question =
         "Chỉ số: "
             + String.join(", ", metrics)
             + (dimensions.isEmpty() ? "" : " | Chiều: " + String.join(", ", dimensions))
             + (filters.isEmpty() ? "" : " | Lọc: " + filters.size() + " điều kiện");
+    try (var lease = admission.enter()) {
+      QueryDeadline.start();
+      try {
+        return runCompiled(w, d, context, compiled, question, limit, false);
+      } finally {
+        QueryDeadline.clear();
+      }
+    }
+  }
+
+  Map<String, Object> runCompiled(
+      Map<String, Object> w,
+      Map<String, Object> d,
+      Map<String, Object> context,
+      SemanticCompiler.Compiled compiled,
+      String question,
+      int limit,
+      boolean report) {
+    QueryDeadline.check();
+    cardinality.verify(w, Json.objects(context.get("tables")), compiled.relationships());
+    QueryDeadline.check();
+    String engine = Json.str(w, "engine");
     long start = System.nanoTime();
     var q = newQuery(w, d, question, "SEMANTIC");
     q.put("model", "semantic-compiler");
     store.putQuery(q);
-    QueryDeadline.start();
     try {
       q.put("candidateSql", compiled.sql());
       var validated = guard.validate(compiled.sql(), engine, Json.objects(context.get("tables")));
@@ -306,7 +308,7 @@ public class QueryService {
       q.put("selectedMetrics", compiled.metrics());
       q.put("selectedDimensions", compiled.dimensions());
       QueryDeadline.check();
-      var result = runReadOnly(w, validated.sql(), limit);
+      var result = runReadOnly(w, validated.sql(), limit, report ? q : null);
       QueryDeadline.check();
       q.put("result", result);
       q.put(
@@ -316,8 +318,6 @@ public class QueryService {
       q.put("status", "SUCCESS");
     } catch (Exception e) {
       recordFailure(q, w, e);
-    } finally {
-      QueryDeadline.clear();
     }
     return finish(q, start);
   }
@@ -352,7 +352,7 @@ public class QueryService {
     return result;
   }
 
-  private static List<String> names(Object value, String field, int min, int max) {
+  static List<String> names(Object value, String field, int min, int max) {
     if (value == null && min == 0) return List.of();
     if (!(value instanceof List<?> list)
         || list.size() < min
@@ -428,17 +428,26 @@ public class QueryService {
   /** Executes validated SQL with the reader credential under the platform row/byte/time limits. */
   private Map<String, Object> runReadOnly(Map<String, Object> w, String sql, int rowLimit)
       throws SQLException {
+    return runReadOnly(w, sql, rowLimit, null);
+  }
+
+  private Map<String, Object> runReadOnly(
+      Map<String, Object> w, String sql, int rowLimit, Map<String, Object> reportQuery)
+      throws SQLException {
     var limits = Json.map(store.settings().get("limits"));
-    return adapters
-        .get(w)
-        .executeReadOnlyQuery(
-            w,
-            adapters.password(store.credential(Json.str(w, "warehouseId"))),
-            sql,
-            Math.min(rowLimit, ((Number) limits.get("maxRows")).intValue()),
-            ((Number) limits.get("maxBytes")).intValue(),
-            QueryDeadline.seconds(
-                Math.max(1, ((Number) limits.get("statementTimeoutMs")).intValue() / 1000)));
+    var adapter = adapters.get(w);
+    int maxRows = Math.min(rowLimit, ((Number) limits.get("maxRows")).intValue());
+    String password = adapters.password(store.credential(Json.str(w, "warehouseId")));
+    int maxBytes = ((Number) limits.get("maxBytes")).intValue();
+    int timeout =
+        QueryDeadline.seconds(
+            Math.max(1, ((Number) limits.get("statementTimeoutMs")).intValue() / 1000));
+    if (reportQuery == null) {
+      return adapter.executeReadOnlyQuery(w, password, sql, maxRows, maxBytes, timeout);
+    }
+    var executed = adapter.executeCompiledQuery(w, password, sql, maxRows, maxBytes, timeout);
+    reportQuery.put("executedSql", executed.sql());
+    return executed.result();
   }
 
   /** Maps a failure to the query status and a safe error body; driver messages never leak. */

@@ -320,6 +320,154 @@ class SemanticModelThreeEngineIntegrationTest {
     return "/api/v1/datasets/" + dataset + "/semantic-query";
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"POSTGRESQL", "MYSQL", "SQL_SERVER"})
+  void monthlyReportUsesHalfOpenBoundsAndKeepsAdjustmentGrainSeparate(String engine)
+      throws Exception {
+    executeOn(engine, "ALTER TABLE shop.orders ADD ordered_on date");
+    executeOn(
+        engine, "UPDATE shop.orders SET ordered_on = '2025-01-01' WHERE order_id IN (10, 11)");
+    executeOn(engine, "UPDATE shop.orders SET ordered_on = '2025-01-31' WHERE order_id = 12");
+    executeOn(engine, "UPDATE shop.orders SET ordered_on = '2024-12-31' WHERE order_id = 13");
+    executeOn(engine, "UPDATE shop.orders SET ordered_on = '2025-02-01' WHERE order_id = 14");
+    executeOn(
+        engine,
+        "CREATE TABLE shop.adjustment (id int PRIMARY KEY, order_id bigint NOT NULL,"
+            + " amount decimal(10,2) NOT NULL, FOREIGN KEY (order_id) REFERENCES shop.orders(order_id))");
+    executeOn(
+        engine,
+        "INSERT INTO shop.adjustment (id, order_id, amount) VALUES"
+            + " (1, 10, 2.25), (2, 10, 1.25), (3, 14, 5.00)");
+
+    String datasetId = registerDataset(engine, List.of("orders", "customer", "adjustment"));
+    String base = "/api/v1/datasets/" + datasetId;
+    String semanticUrl = base + "/semantic-model";
+    var definitions = model(semanticUrl, "1.0.0", "SUM(shop.orders.total)");
+    var dimensions = new java.util.ArrayList<>(Json.objects(definitions.get("dimensions")));
+    dimensions.add(
+        Json.obj(
+            "name",
+            "ordered_on",
+            "description",
+            "Order date",
+            "table",
+            Json.obj("schema", "shop", "name", "orders"),
+            "column",
+            "ordered_on",
+            "dataType",
+            "DATE",
+            "synonyms",
+            List.of()));
+    definitions.put("dimensions", dimensions);
+    var metrics = new java.util.ArrayList<>(Json.objects(definitions.get("metrics")));
+    metrics.getFirst().put("compatibleDimensions", List.of("country", "ordered_on"));
+    metrics.add(
+        Json.obj(
+            "name",
+            "order_count",
+            "description",
+            "Order count",
+            "expression",
+            "COUNT(orders.order_id)",
+            "unit",
+            "count",
+            "tableRefs",
+            List.of(Json.obj("schema", "shop", "name", "orders")),
+            "compatibleDimensions",
+            List.of("ordered_on"),
+            "synonyms",
+            List.of()));
+    metrics.add(
+        Json.obj(
+            "name",
+            "refund",
+            "description",
+            "Refund amount",
+            "expression",
+            "SUM(adjustment.amount)",
+            "unit",
+            "USD",
+            "tableRefs",
+            List.of(Json.obj("schema", "shop", "name", "adjustment")),
+            "compatibleDimensions",
+            List.of("ordered_on"),
+            "synonyms",
+            List.of()));
+    definitions.put("metrics", metrics);
+    var model = json(as(TestJwt.admin(), put(semanticUrl), definitions).andExpect(status().isOk()));
+    var body =
+        Json.obj(
+            "question",
+            "Revenue report",
+            "metric",
+            "revenue",
+            "timeDimension",
+            "ordered_on",
+            "overviewMetrics",
+            List.of("order_count"),
+            "breakdowns",
+            List.of("country"),
+            "adjustmentMetrics",
+            List.of("refund"),
+            "schemaVersion",
+            model.get("schemaVersion"),
+            "semanticVersion",
+            model.get("semanticVersion"),
+            "referenceDate",
+            "2025-01-20");
+    String endpoint = base + "/reports/monthly";
+    var report =
+        json(
+            as(TestJwt.analyst(), post(endpoint), body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.period.startInclusive").value("2025-01-01"))
+                .andExpect(jsonPath("$.period.endExclusive").value("2025-02-01"))
+                .andExpect(
+                    jsonPath("$.sections[0].queries[0].result.rows[0].revenue").value("125.75"))
+                .andExpect(
+                    jsonPath("$.sections[0].queries[1].result.rows[0].order_count").value("3"))
+                .andExpect(jsonPath("$.sections[1].queries[0].result.rows[0].country").value("VN"))
+                .andExpect(
+                    jsonPath("$.sections[2].queries[0].result.rows[1].ordered_on")
+                        .value("2025-01-31"))
+                .andExpect(
+                    jsonPath("$.sections[2].queries[0].result.columns[0].semanticRole")
+                        .value("TIME"))
+                .andExpect(jsonPath("$.sections[3].queries[0].result.rows[0].refund").value("3.50"))
+                .andExpect(
+                    jsonPath("$.sections[3].queries[0].result.columns[0].unit").value("USD")));
+    var distribution =
+        Json.objects(Json.objects(report.get("sections")).get(1).get("queries")).getFirst();
+    assertThat(Json.str(distribution, "executedSql"))
+        .contains("ORDER BY")
+        .contains(engine.equals("SQL_SERVER") ? "FETCH NEXT 101 ROWS ONLY" : "LIMIT 101");
+    as(TestJwt.admin(), get(endpoint + "/" + report.get("reportId")), null)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reportId").value(report.get("reportId")));
+    var dataset = json(as(TestJwt.admin(), get(base), null).andExpect(status().isOk()));
+    jdbc.update(
+        "INSERT INTO resource_access(subject,warehouse_id) VALUES (?,?)",
+        TestJwt.VIEWER_SUB,
+        dataset.get("warehouseId"));
+    as(TestJwt.viewer(), post(endpoint), body).andExpect(status().isForbidden());
+    as(TestJwt.viewer(), get(endpoint + "/" + report.get("reportId")), null)
+        .andExpect(status().isForbidden());
+
+    body.put("referenceDate", "2030-05-01");
+    as(TestJwt.analyst(), post(endpoint), body)
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("SUCCESS"))
+        .andExpect(
+            jsonPath("$.sections[0].queries[0].result.rows[0].revenue")
+                .value(org.hamcrest.Matchers.nullValue()))
+        .andExpect(jsonPath("$.sections[2].queries[0].result.rows").isEmpty());
+    body.put("semanticVersion", "0.0.0");
+    as(TestJwt.analyst(), post(endpoint), body)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("REPORT_VERSION_CHANGED"));
+  }
+
   /** AC3 + AC4: the same metric query compiles per dialect and returns the same rows. */
   @Test
   void semanticQueryReturnsTheSameRowsOnEveryEngine() throws Exception {

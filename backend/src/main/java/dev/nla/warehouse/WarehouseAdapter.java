@@ -26,11 +26,27 @@ public interface WarehouseAdapter {
   List<Map<String, Object>> discoverColumns(Connection connection, String schema, String table)
       throws SQLException;
 
+  /** Physical JDBC type name of a column selected from authorized metadata. */
+  Optional<String> discoverColumnType(
+      Connection connection, String schema, String table, String column) throws SQLException;
+
   List<Map<String, Object>> discoverRelationships(
       Connection connection, String schema, String table) throws SQLException;
 
   /** Runs one validated SELECT on a read-only connection, bounded by rows, bytes and time. */
   Map<String, Object> executeReadOnlyQuery(
+      Map<String, Object> warehouse,
+      String password,
+      String sql,
+      int rows,
+      int bytes,
+      int timeoutSeconds)
+      throws SQLException;
+
+  record ExecutedQuery(String sql, Map<String, Object> result) {}
+
+  /** Runs a compiler-owned SELECT with a single top-level row cap and returns the SQL sent. */
+  ExecutedQuery executeCompiledQuery(
       Map<String, Object> warehouse,
       String password,
       String sql,

@@ -189,6 +189,23 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
     return discoverColumns(c, schema, table, NativeMetadataDescriptions.load(c, engine(), schema));
   }
 
+  @Override
+  public Optional<String> discoverColumnType(
+      Connection c, String schema, String table, String column) throws SQLException {
+    try (ResultSet rs =
+        c.getMetaData().getColumns(catalog(c, schema), schemaPattern(schema), table, column)) {
+      while (rs.next()) {
+        // JDBC metadata arguments are patterns. Verify exact names before using a match.
+        if (table.equals(rs.getString("TABLE_NAME"))
+            && schema.equals(rs.getString(engine().equals("MYSQL") ? "TABLE_CAT" : "TABLE_SCHEM"))
+            && column.equals(rs.getString("COLUMN_NAME"))) {
+          return Optional.ofNullable(rs.getString("TYPE_NAME"));
+        }
+      }
+    }
+    return Optional.empty();
+  }
+
   private List<Map<String, Object>> discoverColumns(
       Connection c, String schema, String table, NativeMetadataDescriptions descriptions)
       throws SQLException {
@@ -244,6 +261,26 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
   public Map<String, Object> executeReadOnlyQuery(
       Map<String, Object> w, String password, String sql, int maxRows, int maxBytes, int timeout)
       throws SQLException {
+    return executeBounded(
+        w, password, applySafeLimit(sql, maxRows + 1), maxRows, maxBytes, timeout);
+  }
+
+  @Override
+  public ExecutedQuery executeCompiledQuery(
+      Map<String, Object> w, String password, String sql, int maxRows, int maxBytes, int timeout)
+      throws SQLException {
+    int limit = maxRows + 1;
+    // The report compiler produces one SELECT with no pagination. Cap at the same level
+    // as ORDER BY for predictable top groups, including on MySQL.
+    String bounded =
+        engine().equals("SQL_SERVER") ? applySafeLimit(sql, limit) : sql + " LIMIT " + limit;
+    return new ExecutedQuery(
+        bounded, executeBounded(w, password, bounded, maxRows, maxBytes, timeout));
+  }
+
+  private Map<String, Object> executeBounded(
+      Map<String, Object> w, String password, String sql, int maxRows, int maxBytes, int timeout)
+      throws SQLException {
     try (Connection c = connect(w, password)) {
       c.setReadOnly(true);
       c.setAutoCommit(false);
@@ -257,7 +294,7 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
           configureTimeout(statement, timeout);
           statement.setMaxRows(maxRows + 1);
           statement.setFetchSize(Math.min(maxRows + 1, 100));
-          try (ResultSet rs = statement.executeQuery(applySafeLimit(sql, maxRows + 1))) {
+          try (ResultSet rs = statement.executeQuery(sql)) {
             List<Map<String, Object>> columns = new ArrayList<>(), rows = new ArrayList<>();
             var meta = rs.getMetaData();
             Set<String> used = new HashSet<>();
