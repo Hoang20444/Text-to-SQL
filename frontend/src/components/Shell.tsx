@@ -5,6 +5,7 @@ import {
   BarChart3,
   Activity,
   Database,
+  GitBranch,
   Table2,
   Home,
   Settings,
@@ -34,6 +35,7 @@ export const navigation = [
   { to: "/warehouses", label: "Kho dữ liệu", icon: Database },
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },
   { to: "/monitoring", label: "Giám sát", icon: Activity },
+  { to: "/semantic", label: "Ngữ nghĩa nghiệp vụ", icon: GitBranch },
   { to: "/settings", label: "Cài đặt", icon: Settings },
 ];
 export function Shell() {

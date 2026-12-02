@@ -41,6 +41,11 @@ const Warehouses = lazy(() =>
     default: module.WarehousesPage,
   })),
 );
+const SemanticWorkbench = lazy(() =>
+  import("./pages/SemanticWorkbenchPage").then((module) => ({
+    default: module.SemanticWorkbenchPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -59,6 +64,7 @@ export function AppRoutes() {
           <Route path="catalog/:section" element={<Catalog />} />
           <Route path="catalog/:section/:itemId" element={<Catalog />} />
           <Route path="warehouses" element={<Warehouses />} />
+          <Route path="semantic" element={<SemanticWorkbench />} />
           <Route path="settings" element={<Settings />} />
           <Route
             path="auth/silent-callback"
