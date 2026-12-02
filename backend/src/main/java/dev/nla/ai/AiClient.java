@@ -277,6 +277,16 @@ public class AiClient {
       if (response.statusCode() != 200) {
         var error = Json.map(body.get("error"));
         String reason = Json.str(error, "code");
+        if (reason.equals("AMBIGUOUS_DATE_ROLE"))
+          throw new ApiException(
+              HttpStatus.UNPROCESSABLE_ENTITY,
+              "INSUFFICIENT_CONTEXT",
+              "Chưa xác định được kỳ hoặc cột ngày. Hãy nêu rõ mốc thời gian và cột ngày cần lọc.");
+        if (reason.equals("QUESTION_CONSTRAINT_MISMATCH"))
+          throw new ApiException(
+              HttpStatus.UNPROCESSABLE_ENTITY,
+              "SQL_VALIDATION_ERROR",
+              "SQL do model sinh chưa giữ đúng bộ lọc, kỳ báo cáo hoặc mức chi tiết đã yêu cầu.");
         if (Set.of("INSUFFICIENT_CONTEXT", "UNSUPPORTED_QUESTION", "LOW_CONFIDENCE")
             .contains(reason))
           throw new ApiException(

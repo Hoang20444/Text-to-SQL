@@ -530,3 +530,43 @@ def test_evaluation_inventory_has_42_logical_cases_in_two_domains():
         logical_cases.update(case_ids)
     assert len(logical_cases) == 42
     assert domains == {"chinook-music-store", "synthetic-support"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "provider_status", "message", "expected_calls"),
+    [
+        ("OLLAMA", 501, "structured output is unavailable", 2),
+        ("OLLAMA", 500, "structured output is unavailable", 1),
+        ("OLLAMA", 501, "unrelated error", 1),
+        ("ONLINE", 501, "structured output is unavailable", 1),
+    ],
+)
+def test_ollama_format_unavailable_negotiates_once(
+    client, monkeypatch, kind, provider_status, message, expected_calls
+):
+    monkeypatch.setenv("LLM_PROVIDER_KIND", kind)
+    monkeypatch.setenv(
+        "LLM_BASE_URL",
+        "http://127.0.0.1:11434/v1" if kind == "OLLAMA" else "https://llm.example.test/v1",
+    )
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    if kind == "ONLINE":
+        monkeypatch.setenv("LLM_API_KEY", "test-provider-key")
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(provider_status, json={"error": {"message": message}})
+        return httpx.Response(200, json=provider_response())
+
+    app.state.provider_transport = httpx.MockTransport(handler)
+    result = client.post("/internal/v1/text-to-sql", json=payload(), headers=headers("API"))
+    assert len(calls) == expected_calls
+    assert "response_format" in calls[0]
+    if expected_calls == 2:
+        assert "response_format" not in calls[1]
+        assert calls[1]["messages"] == calls[0]["messages"]
+        assert result.status_code == 200
+    else:
+        assert result.status_code == 503

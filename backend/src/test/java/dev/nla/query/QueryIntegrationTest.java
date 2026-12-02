@@ -301,6 +301,18 @@ class QueryIntegrationTest {
   }
 
   @Test
+  void recordsOmittedQuestionConstraintsWithoutExecutingTheCandidate() throws Exception {
+    AI.status.set(422);
+    AI.body.set(Json.write(Json.obj("error", Json.obj("code", "QUESTION_CONSTRAINT_MISMATCH"))));
+    ask(TestJwt.analyst(), question("pg"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.error.code").value("SQL_VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.generatedSql").isEmpty())
+        .andExpect(jsonPath("$.result").isEmpty());
+  }
+
+  @Test
   void csvExportIsOwnerOnlyAndAudited() throws Exception {
     String body =
         ask(TestJwt.analyst(), question("pg")).andReturn().getResponse().getContentAsString();

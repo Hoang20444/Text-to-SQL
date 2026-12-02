@@ -117,3 +117,11 @@ Commit `fix(frontend): preserve the localized selector search label`.
 
 - Dùng khóa ngắn của selector để giữ tên trợ năng tiếng Việt mà kiểm thử điều hướng đang dùng. Tiếng Anh đọc cùng giá trị bản dịch.
 - Kiểm thử trên server local đã xác nhận 24 nhóm metric trên từng engine. Màn compare tiếp tục đọc các run đã persist, UI ở 390 px không tràn ngang document.
+
+## 2026-12-02 15:52 UTC+07 · AI và BE · module/analytics-report-and-charts
+
+Commit `fix(ai): preserve query requirements and negotiate Ollama output`.
+
+- Kiểm AST đối với các yêu cầu nhận dạng được về kỳ ngày, danh sách lọc, mức dữ liệu mỗi dòng và kiểu ngày đầu ra. Cho sửa ứng viên có giới hạn, giữ nguyên gate kiểm SQL của Java.
+- Ollama local báo đúng HTTP 501 và không hỗ trợ structured output thì thử lại một lần với cùng prompt và phân tích JSON như cũ.
+- PASS 530 test Python và 47 test Java liên quan đến truy vấn, biểu đồ, báo cáo. Chạy thật Ollama trên Chinook để ghi cả snapshot, từ chối và timeout. `qwen3.5:9b` vẫn hết ngân sách ở bảy ca và chưa được chọn làm mặc định.

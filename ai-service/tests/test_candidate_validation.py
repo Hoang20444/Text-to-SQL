@@ -1,6 +1,7 @@
 import pytest
 
 from candidate_validation import InvalidAggregation, validate_aggregation
+from question_constraints import AmbiguousConstraint, ConstraintMismatch, recognize_constraints
 
 TOKEN = "candidate-repair-tests-token-at-least-32-characters"
 
@@ -18,6 +19,138 @@ CONTEXT = {
         }
     ]
 }
+
+
+@pytest.mark.parametrize(
+    ("dialect", "where"),
+    [
+        ("POSTGRESQL", "observed_at >= DATE '2025-01-01' AND observed_at < DATE '2025-02-01'"),
+        ("MYSQL", "YEAR(observed_at) = 2025 AND MONTH(observed_at) = 1"),
+        (
+            "SQL_SERVER",
+            "CAST('20250101' AS DATE) <= observed_at AND CAST('20250201' AS DATE) > observed_at",
+        ),
+    ],
+)
+def test_requires_exact_calendar_window_for_explicit_month(dialect, where):
+    question = "Từ analytics.observations, tính tổng temperature của tháng 1/2025 theo observed_at"
+    constraints = recognize_constraints(question, CONTEXT)
+    assert constraints.prompt_data()["calendarFilter"] == {
+        "column": "analytics.observations.observed_at",
+        "startInclusive": "2025-01-01",
+        "endExclusive": "2025-02-01",
+    }
+    sql = "SELECT SUM(temperature) AS n FROM analytics.observations"
+    validate_aggregation(sql + " WHERE " + where, dialect, CONTEXT, constraints=constraints)
+    with pytest.raises(ConstraintMismatch, match="exact requested calendar period"):
+        validate_aggregation(sql, dialect, CONTEXT, constraints=constraints)
+    with pytest.raises(ConstraintMismatch, match="exact requested calendar period"):
+        validate_aggregation(
+            sql + " WHERE (" + where + ") OR quantity > 1",
+            dialect,
+            CONTEXT,
+            constraints=constraints,
+        )
+
+
+def test_requires_the_named_date_type_and_year_filter():
+    question = (
+        "Tính tổng temperature theo ngày observed_at trong năm 2025 của analytics.observations. "
+        "Trả observed_day là kiểu DATE."
+    )
+    constraints = recognize_constraints(question, CONTEXT)
+    sql = (
+        "SELECT CAST(observed_at AS DATE) AS observed_day, SUM(temperature) AS n "
+        "FROM analytics.observations WHERE observed_at >= '2025-01-01' AND observed_at < '2026-01-01' "
+        "GROUP BY observed_day"
+    )
+    validate_aggregation(sql, "POSTGRESQL", CONTEXT, constraints=constraints)
+    with pytest.raises(ConstraintMismatch, match="named date result"):
+        validate_aggregation(
+            sql.replace("CAST(observed_at AS DATE)", "DATE_TRUNC('day', observed_at)"),
+            "POSTGRESQL",
+            CONTEXT,
+            constraints=constraints,
+        )
+    simplified = "SELECT DATE(observed_at) AS observed_day, SUM(temperature) AS n FROM analytics.observations GROUP BY observed_day"
+    with pytest.raises(ConstraintMismatch, match="exact requested calendar period"):
+        validate_aggregation(simplified, "POSTGRESQL", CONTEXT, constraints=constraints)
+
+
+def test_exact_string_filters_preserve_case_and_grouping_without_guessing():
+    question = "Tổng temperature theo station của Delta North, Paris và 'cầu giấy'."
+    constraints = recognize_constraints(question, CONTEXT)
+    assert constraints.prompt_data()["categoryFilter"]["values"] == [
+        "Delta North",
+        "Paris",
+        "cầu giấy",
+    ]
+    sql = "SELECT station, SUM(temperature) AS n FROM analytics.observations"
+    validate_aggregation(
+        sql + " WHERE station IN ('Delta North', 'Paris', 'cầu giấy') GROUP BY station",
+        "POSTGRESQL",
+        CONTEXT,
+        constraints=constraints,
+    )
+    validate_aggregation(
+        "WITH base AS (SELECT * FROM analytics.observations "
+        "WHERE (station = 'Paris' OR station IN ('Delta North', 'cầu giấy'))) "
+        "SELECT station, SUM(temperature) AS n FROM base GROUP BY station",
+        "POSTGRESQL",
+        CONTEXT,
+        constraints=constraints,
+    )
+    for wrong in [
+        " GROUP BY station",
+        " WHERE station IN ('Delta North', 'Paris', 'cầu giấy', 'Berlin') GROUP BY station",
+        " WHERE station IN ('Delta North', 'Paris', 'cầu giấy') OR quantity = 1 GROUP BY station",
+    ]:
+        with pytest.raises(ConstraintMismatch, match="exact requested values"):
+            validate_aggregation(sql + wrong, "POSTGRESQL", CONTEXT, constraints=constraints)
+
+
+def test_distribution_requires_unaggregated_observations_and_does_not_accept_top():
+    restrictions = recognize_constraints(
+        "Một dòng mỗi lần đo từ analytics.observations để vẽ histogram, không gộp và không lấy top.",
+        CONTEXT,
+    )
+    assert restrictions.row_grain and restrictions.no_limit
+    validate_aggregation(
+        "SELECT temperature FROM analytics.observations",
+        "POSTGRESQL",
+        CONTEXT,
+        constraints=restrictions,
+    )
+    with pytest.raises(ConstraintMismatch, match="raw row"):
+        validate_aggregation(
+            "SELECT SUM(temperature) FROM analytics.observations GROUP BY station",
+            "POSTGRESQL",
+            CONTEXT,
+            constraints=restrictions,
+        )
+    with pytest.raises(ConstraintMismatch, match="without a SQL limit"):
+        validate_aggregation(
+            "SELECT temperature FROM analytics.observations LIMIT 5",
+            "POSTGRESQL",
+            CONTEXT,
+            constraints=restrictions,
+        )
+    categories = recognize_constraints(
+        "One row per station with average temperature from analytics.observations.", CONTEXT
+    )
+    assert not categories.row_grain
+
+
+def test_asks_for_a_date_role_when_explicit_period_is_ambiguous():
+    from copy import deepcopy
+
+    context = deepcopy(CONTEXT)
+    context["tables"][0]["columns"].append({"name": "updated_at", "dataType": "TIMESTAMP"})
+    with pytest.raises(AmbiguousConstraint):
+        recognize_constraints("Tổng temperature trong năm 2025 của analytics.observations", context)
+    assert not recognize_constraints(
+        "Compare values in 2025 and 2026 from analytics.observations", context
+    ).period
 
 
 @pytest.mark.parametrize("dialect", ["POSTGRESQL", "MYSQL", "SQL_SERVER"])
@@ -737,3 +870,55 @@ def test_extended_chart_hints_do_not_retry_valid_sql(client, hint, expected_type
     assert payload["sql"] == sql
     assert payload["chartRecommendation"]["type"] == expected_type
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("repair", [True, False])
+def test_question_period_passes_to_ollama_and_shared_repair_is_bounded(client, repair):
+    import json
+
+    import httpx
+
+    from app import app
+
+    calls = []
+    incorrect = (
+        "SELECT CAST(observed_at AS DATE) AS observation_day, SUM(temperature) AS total "
+        "FROM analytics.observations"
+    )
+    correct = incorrect + " WHERE observed_at >= '2025-01-01' AND observed_at < '2026-01-01'"
+    chart = {"type": "table", "title": "Observations", "series": []}
+
+    def provider(request):
+        calls.append(json.loads(request.content))
+        selected = correct if repair and len(calls) == 2 else incorrect
+        return httpx.Response(200, json=answer(selected + " GROUP BY observation_day", chart))
+
+    app.state.provider_transport = httpx.MockTransport(provider)
+    body = request_body()
+    body["question"] = (
+        "From analytics.observations, sum temperature by observed_at in 2025. "
+        "Return observation_day type DATE."
+    )
+    result = client.post(
+        "/internal/v1/text-to-sql",
+        json=body,
+        headers={
+            "Authorization": f"Bearer {TOKEN}",
+            "X-Correlation-ID": body["correlationId"],
+            "X-Execution-Mode": "API",
+        },
+    )
+    assert len(calls) == 2
+    initial = json.loads(calls[0]["messages"][1]["content"])
+    assert initial["questionConstraints"]["calendarFilter"] == {
+        "column": "analytics.observations.observed_at",
+        "startInclusive": "2025-01-01",
+        "endExclusive": "2026-01-01",
+    }
+    assert "exact requested calendar period" in calls[1]["messages"][-1]["content"]
+    if repair:
+        assert result.status_code == 200, result.text
+        assert result.json()["sql"] == correct + " GROUP BY observation_day"
+    else:
+        assert result.status_code == 422
+        assert result.json()["error"]["code"] == "QUESTION_CONSTRAINT_MISMATCH"
