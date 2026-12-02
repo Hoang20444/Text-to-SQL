@@ -558,6 +558,12 @@ public class QueryService {
   public Map<String, Object> publicQuery(Map<String, Object> stored) {
     var q = new LinkedHashMap<>(stored);
     q.remove("owner");
+    try {
+      addDrift(q, store.dataset(Json.str(stored, "datasetId")));
+    } catch (ApiException unavailable) {
+      if (unavailable.status != HttpStatus.NOT_FOUND) throw unavailable;
+      addDrift(q, Map.of());
+    }
     // History written before T-4.2.2 has no link; it is not a follow-up.
     q.putIfAbsent("followUpQueryId", null);
     if (q.get("result") != null) {
@@ -570,7 +576,29 @@ public class QueryService {
     return q;
   }
 
+  private static void addDrift(Map<String, Object> query, Map<String, Object> dataset) {
+    String snapshotSchema = Json.str(query, "schemaVersion");
+    String snapshotSemantic = Json.str(query, "semanticVersion");
+    String schema = Json.str(dataset, "schemaVersion");
+    String semantic = Json.str(dataset, "semanticVersion");
+    query.put(
+        "versionDrift",
+        Json.obj(
+            "schemaChanged",
+            !snapshotSchema.isBlank() && !schema.isBlank() && !snapshotSchema.equals(schema),
+            "semanticChanged",
+            !snapshotSemantic.isBlank()
+                && !semantic.isBlank()
+                && !snapshotSemantic.equals(semantic),
+            "currentSchemaVersion",
+            schema.isBlank() ? null : schema,
+            "currentSemanticVersion",
+            semantic.isBlank() ? null : semantic));
+  }
+
   public List<Map<String, Object>> history() {
+    var current = new HashMap<String, Map<String, Object>>();
+    store.all("dataset").forEach(dataset -> current.put(Json.str(dataset, "datasetId"), dataset));
     return store.all("query_history").stream()
         .filter(
             q -> {
@@ -585,6 +613,7 @@ public class QueryService {
             q -> {
               var out = new LinkedHashMap<>(q);
               out.putIfAbsent("followUpQueryId", null);
+              addDrift(out, current.getOrDefault(Json.str(out, "datasetId"), Map.of()));
               for (String key :
                   List.of(
                       "generatedSql",

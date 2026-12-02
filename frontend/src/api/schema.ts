@@ -159,7 +159,14 @@ export const QueryStatusSchema = z.enum([
   "QUERY_ERROR",
   "TIMEOUT",
 ]);
+const VersionDriftSchema = z.object({
+  schemaChanged: z.boolean(),
+  semanticChanged: z.boolean(),
+  currentSchemaVersion: z.string().nullable(),
+  currentSemanticVersion: z.string().nullable(),
+});
 export const QuerySummarySchema = z.object({
+  versionDrift: VersionDriftSchema.optional(),
   queryId: id,
   followUpQueryId: id.nullable().optional(),
   provider: ProviderSnapshotSchema.nullable().default(null),
@@ -613,6 +620,7 @@ export const FileRunRequestSchema = z.strictObject({
 export const EvaluationMetricsSchema = z.object({
   totalCases: count,
   completedCases: count,
+  passedCases: count.optional(),
   executionSuccessRate: rate,
   resultEquivalenceRate: rate,
   invalidSqlRejectionRate: rate,
@@ -622,6 +630,13 @@ export const EvaluationMetricsSchema = z.object({
   denominators: z.record(z.string(), count),
 });
 export const EvaluationRunSchema = z.object({
+  suiteId: id.optional(),
+  suiteVersion: id.optional(),
+  suiteName: z.string().optional(),
+  suiteDigest: id.optional(),
+  schemaVersion: id.optional(),
+  semanticVersion: id.optional(),
+  mode: z.enum(["AUTO", "API", "DETERMINISTIC"]).optional(),
   error: ErrorBodySchema.nullable().default(null),
   runId: id,
   warehouseId: id,
@@ -634,7 +649,13 @@ export const EvaluationRunSchema = z.object({
   metrics: EvaluationMetricsSchema,
 });
 export type EvaluationRun = z.infer<typeof EvaluationRunSchema>;
+export const EvaluationCaseKindSchema = z.enum([
+  "ANALYSIS",
+  "REFUSAL",
+  "FOLLOW_UP",
+]);
 export const EvaluationCaseSchema = z.object({
+  kind: EvaluationCaseKindSchema.optional(),
   resultId: id,
   caseId: id,
   runId: id,
@@ -678,6 +699,7 @@ export const DiscoverySchema = z.object({
 });
 const HealthSchema = z.object({ id: id, name: id, status: id });
 export const MonitoringSchema = z.object({
+  statusCounts: z.record(z.string(), count).optional(),
   queryVolume: count,
   successRate: rate,
   llmErrorCount: count,

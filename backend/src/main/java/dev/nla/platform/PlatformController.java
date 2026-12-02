@@ -59,7 +59,7 @@ public class PlatformController {
             .limit(5)
             .toList(),
         "recentEvaluationRuns",
-        store.runs("EVALUATION").stream().limit(5).toList(),
+        store.admin() ? store.runs("EVALUATION").stream().limit(5).toList() : List.of(),
         "recentIngestionRuns",
         store.runs("INGESTION").stream().limit(5).toList(),
         "systemHealth",
@@ -107,9 +107,11 @@ public class PlatformController {
         list.stream()
             .filter(q -> Set.of("REJECTED", "VALIDATION_ERROR").contains(q.get("status")))
             .count();
+    var statuses = new TreeMap<String, Integer>();
     var engines = new TreeMap<String, Integer>();
     var datasets = new TreeMap<String, Integer>();
     for (var q : list) {
+      statuses.merge(Json.str(q, "status"), 1, Integer::sum);
       engines.merge(Json.str(q, "engine"), 1, Integer::sum);
       datasets.merge(Json.str(q, "datasetId"), 1, Integer::sum);
     }
@@ -124,6 +126,8 @@ public class PlatformController {
     return Json.obj(
         "queryVolume",
         list.size(),
+        "statusCounts",
+        statuses,
         "successRate",
         list.isEmpty() ? null : (double) ok / list.size(),
         "llmErrorCount",

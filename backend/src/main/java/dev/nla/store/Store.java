@@ -375,6 +375,33 @@ public class Store {
         kind);
   }
 
+  /** Evaluation lists never load the full result grids. */
+  public List<Map<String, Object>> evaluationCases(String runId) {
+    if (runId == null || runId.isBlank()) return List.of();
+    run(runId, "EVALUATION");
+    return jdbc.query(
+        "SELECT (document - 'actualResult' - 'expectedResult')::text FROM operation_run"
+            + " WHERE kind='EVALUATION_CASE' AND document->>'runId'=? ORDER BY created_at, id",
+        (rs, row) -> Json.read(rs.getString(1)),
+        runId);
+  }
+
+  /** Project immutable audit metadata only; event-specific payloads are never returned. */
+  public List<Map<String, Object>> auditEvents(int limit) {
+    return jdbc.query(
+        "SELECT id, actor, action, resource_id, correlation_id, created_at FROM audit_event"
+            + " ORDER BY created_at DESC, id DESC LIMIT ?",
+        (row, index) ->
+            Json.obj(
+                "id", row.getString("id"),
+                "actor", row.getString("actor"),
+                "action", row.getString("action"),
+                "resourceId", row.getString("resource_id"),
+                "correlationId", row.getString("correlation_id"),
+                "createdAt", row.getTimestamp("created_at").toInstant().toString()),
+        limit);
+  }
+
   /** Most recent run of one kind for a dataset (T-4.1.2 knowledge sync), or null. */
   public Map<String, Object> latestRun(String kind, String datasetId) {
     var list =
