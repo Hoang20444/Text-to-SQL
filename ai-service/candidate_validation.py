@@ -54,7 +54,15 @@ class InvalidAggregation(Exception):
         "Do not add grouping blindly or change the user's question."
     )
 
-    def __init__(self, *, outputs=None, missing=None, requested_key=None, requested_measure=None):
+    def __init__(
+        self,
+        *,
+        outputs=None,
+        missing=None,
+        requested_key=None,
+        unrequested_key=None,
+        requested_measure=None,
+    ):
         if requested_measure is not None:
             function, column = requested_measure
             self.diagnostic = (
@@ -76,6 +84,15 @@ class InvalidAggregation(Exception):
                 "after the aggregate rank with the requested direction. Different entities "
                 "can have the same display name. Do not merge them, add output columns or "
                 "change the question. Return the complete corrected candidate JSON."
+            )
+        if unrequested_key is not None:
+            self.diagnostic = (
+                "The question explicitly restricts selected columns ('only') and does not "
+                "request displaying the tie-break key "
+                + json.dumps(unrequested_key, ensure_ascii=False)
+                + ". Keep that key in GROUP BY and ORDER BY to preserve identity and break "
+                "ties, but remove it from the SELECT projection list and adjust "
+                "chartRecommendation if needed. Return the complete corrected candidate JSON."
             )
         if outputs is not None:
             self.diagnostic = (
@@ -312,21 +329,65 @@ def validate_requested_physical_aggregate(ast, context, question):
             raise InvalidAggregation(requested_measure=(function, requested_column))
 
 
+_TIEBREAK_PATTERNS = (
+    re.compile(
+        r"\b(?:break\s+ties\s+by|tie[- ]break(?:er)?\s+by|in\s+case\s+of\s+ties\s+order\s+by)\s+"
+        r"[\[\"`]?([\w]+)[\]\"`]?\s*(ascending|descending|asc|desc)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:nếu|khi|neu|khi)\s+(?:bằng\s+(?:nhau|điểm)|bang\s+(?:nhau|diem)|đồng\s+hạng|dong\s+hang|hòa|hoa)"
+        r"(?:\s+thì|\s+thi)?\s+(?:sắp\s+xếp|sap\s+xep|xếp|xep|ưu\s+tiên|uu\s+tien)\s+theo\s+"
+        r"[\[\"`]?([\w]+)[\]\"`]?\s*"
+        r"(tăng\s+dần|giảm\s+dần|tang\s+dan|giam\s+dan|ascending|descending|asc|desc)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:phân\s+định|xử\s+lý|phan\s+dinh|xu\s+ly)\s+"
+        r"(?:đồng\s+hạng|bằng\s+điểm|dong\s+hang|bang\s+diem|hòa|hoa)\s+(?:bằng|theo|bang)\s+"
+        r"[\[\"`]?([\w]+)[\]\"`]?\s*"
+        r"(tăng\s+dần|giảm\s+dần|tang\s+dan|giam\s+dan|ascending|descending|asc|desc)?\b",
+        re.IGNORECASE,
+    ),
+)
+
+_ONLY_RESTRICTION_PATTERN = re.compile(
+    r"(?:\b(?:list|return|select|show|give)\s+only\b|"
+    r"\b(?:chỉ|chi)\s+(?:lấy|lay|hiển\s+thị|hien\s+thi|trả\s+về|tra\s+ve|chọn|chon)\b)",
+    re.IGNORECASE,
+)
+
+_ONLY_PREFIX_CUTOFF_PATTERN = re.compile(
+    r"\b(?:join|where|break\s+ties|tie[- ]break|in\s+case\s+of\s+ties|"
+    r"nếu\s+bằng|neu\s+bang|khi\s+bằng|khi\s+bang|phân\s+định|phan\s+dinh)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_tiebreak_intent(question: str) -> tuple[str, bool, int] | None:
+    unquoted = re.sub(r"'(?:[^']|'')*'", " ", question)
+    for pattern in _TIEBREAK_PATTERNS:
+        match = pattern.search(unquoted)
+        if not match:
+            continue
+        raw_dir = normalize_text(match.group(2) or "asc")
+        requested_desc = raw_dir.startswith(("desc", "giam"))
+        return match.group(1), requested_desc, match.start()
+    return None
+
+
 def validate_requested_key_order(select, grouping, sources, context, question):
     """Validate explicit key tie-breaks only; never infer a key or synthesize SQL.
 
     The question must name one authorized primary-key column unambiguously.
     General ranking intent and business ambiguity remain the model's task.
     """
-    match = re.search(
-        r"\b(?:break\s+ties\s+by|tie[- ]break(?:er)?\s+by)\s+"
-        r"[\[\"`]?([\w]+)[\]\"`]?\s*(ascending|descending|asc|desc)?\b",
-        re.sub(r"'(?:[^']|'')*'", " ", question),
-        re.IGNORECASE,
-    )
-    if not match:
+    unquoted = re.sub(r"'(?:[^']|'')*'", " ", question)
+    intent = _extract_tiebreak_intent(unquoted)
+    if not intent:
         return
-    named_key = normalize_text(match.group(1))
+    raw_key, requested_desc, match_start = intent
+    named_key = normalize_text(raw_key)
     candidates = [
         (table["schema"], table["name"], key)
         for table in context.get("tables", [])
@@ -365,7 +426,6 @@ def validate_requested_key_order(select, grouping, sources, context, question):
             and (not column.table or column.table in aliases)
         )
 
-    requested_desc = (match.group(2) or "asc").casefold().startswith("desc")
     order = select.args.get("order")
     ordered_key = bool(order) and any(
         index > 0 and matches(item.this) and bool(item.args.get("desc")) == requested_desc
@@ -373,3 +433,15 @@ def validate_requested_key_order(select, grouping, sources, context, question):
     )
     if not any(matches(group) for group in grouping) or not ordered_key:
         raise InvalidAggregation(requested_key=schema + "." + table + "." + key)
+
+    if _ONLY_RESTRICTION_PATTERN.search(unquoted):
+        cutoff_match = _ONLY_PREFIX_CUTOFF_PATTERN.search(unquoted)
+        prefix_end = min(cutoff_match.start(), match_start) if cutoff_match else match_start
+        prefix = normalize_text(unquoted[:prefix_end])
+        if not re.search(rf"(?:^|\s){re.escape(named_key)}(?:\s|$)", prefix):
+            selected_key = any(
+                matches(item.this if isinstance(item, exp.Alias) else item)
+                for item in select.expressions
+            )
+            if selected_key:
+                raise InvalidAggregation(unrequested_key=schema + "." + table + "." + key)
