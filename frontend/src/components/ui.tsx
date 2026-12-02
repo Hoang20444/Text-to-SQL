@@ -342,8 +342,9 @@ export function Tabs({
 }: {
   items: { to: string; label: string; icon?: ReactNode; active: boolean }[];
 }) {
+  const { t } = useLocale();
   return (
-    <nav className="tabs" aria-label="Điều hướng nội dung">
+    <nav className="tabs" aria-label={t("Điều hướng nội dung")}>
       {items.map((item) => (
         <Link
           key={item.to}
@@ -478,6 +479,7 @@ export function Modal({
   role?: "dialog" | "alertdialog";
   descriptionId?: string;
 }) {
+  const { t } = useLocale();
   const ref = useRef<HTMLDialogElement>(null),
     titleId = useId();
   useEffect(() => {
@@ -506,7 +508,7 @@ export function Modal({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <Button aria-label="Đóng" onClick={onClose}>
+        <Button aria-label={t("Đóng")} onClick={onClose}>
           <X size={18} />
         </Button>
       </header>

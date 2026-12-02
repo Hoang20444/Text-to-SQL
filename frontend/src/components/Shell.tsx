@@ -6,6 +6,7 @@ import {
   Activity,
   Database,
   GitBranch,
+  BrainCircuit,
   Table2,
   Home,
   Settings,
@@ -36,6 +37,7 @@ export const navigation = [
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },
   { to: "/monitoring", label: "Giám sát", icon: Activity },
   { to: "/semantic", label: "Ngữ nghĩa nghiệp vụ", icon: GitBranch },
+  { to: "/knowledge", label: "Tri thức AI", icon: BrainCircuit },
   { to: "/settings", label: "Cài đặt", icon: Settings },
 ];
 export function Shell() {

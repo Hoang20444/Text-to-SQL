@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -12,6 +12,7 @@ import {
   Pie,
   PieChart,
   ResponsiveContainer,
+  ReferenceLine,
   Tooltip,
   XAxis,
   YAxis,
@@ -22,11 +23,18 @@ import {
   type ChartType,
   type QueryResult,
 } from "../api/schema";
-import { formatValue } from "../lib/format";
+import { downloadText, formatValue } from "../lib/format";
+import { useLocale } from "../app/providers";
 import { Button, Empty, Notice, Field, CopyButton } from "./ui";
 import { ResultTable } from "./ResultTable";
-import { BarChart3, Maximize2, SlidersHorizontal } from "lucide-react";
-const colors = ["#1673ff", "#13bf8a", "#ffb12c", "#9b5bff", "#fb5786"];
+import { chartPoints, type ChartPoint } from "../lib/chartPoints";
+import {
+  BarChart3,
+  Download,
+  Maximize2,
+  SlidersHorizontal,
+} from "lucide-react";
+const colors = ["#1673ff", "#00846a", "#c26b00", "#7356d8", "#b83f68"];
 export function validateChart(
   spec: unknown,
   result: QueryResult,
@@ -71,6 +79,31 @@ export function validateChart(
       result.rows.some((row) => Number(row[chart.series[0].column]) < 0))
   )
     return fallback("Biểu đồ tròn cần một chuỗi số không âm.");
+  if (
+    chart.type === "pie" &&
+    !result.rows.some((row) => Number(row[chart.series[0].column]) > 0)
+  )
+    return fallback("Biểu đồ tròn cần ít nhất một giá trị lớn hơn 0.");
+  if (chart.type === "pie" && result.rows.length > 40)
+    return fallback(
+      "Biểu đồ tròn hỗ trợ tối đa 40 nhóm. Hãy dùng biểu đồ cột.",
+    );
+  if (
+    new Set(chart.series.map((series) => series.column)).size !==
+      chart.series.length ||
+    (chart.type !== "number" &&
+      chart.series.some((series) => series.column === chart.x))
+  )
+    return fallback(
+      "Chọn các chuỗi khác nhau và tách cột trục X khỏi chuỗi số.",
+    );
+  if (
+    chart.type !== "number" &&
+    !result.rows.some((row) =>
+      chart.series.some((series) => row[series.column] != null),
+    )
+  )
+    return fallback("Các chuỗi đã chọn chỉ chứa giá trị trống.");
   if (
     ["line", "area"].includes(chart.type) &&
     !columns.some(
@@ -263,6 +296,9 @@ export function Visualization({
   result: QueryResult;
   compact?: boolean;
 }) {
+  const { t } = useLocale();
+  const numberLocale = navigator.language || "vi-VN";
+  const gradientId = useId();
   const original = validateChart(input, result);
   const inferred = suggestChart(result);
   const initial = scalarColumn(result)
@@ -270,9 +306,30 @@ export function Visualization({
     : input == null
       ? inferred
       : original.spec;
-  const [selection, setSelection] = useState<ChartSpec>(initial);
+  const [selection, setSelection] = useState<ChartSpec>(() =>
+    initial.type !== "table" || inferred.type === "table"
+      ? initial
+      : compact ||
+          !result.columns.some((column) => column.semanticRole === "METRIC")
+        ? { ...initial, x: inferred.x, series: inferred.series }
+        : inferred,
+  );
   const [fullscreenError, setFullscreenError] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const [page, setPage] = useState(0);
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia("(max-width: 640px)").matches,
+  );
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 640px)");
+    const resize = (event: MediaQueryListEvent) => {
+      setNarrow(event.matches);
+      setPage(0);
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
   const validated = validateChart(selection, result);
   const spec = validated.spec;
   const numeric = result.columns.filter((column) =>
@@ -309,16 +366,38 @@ export function Visualization({
       ((type !== "grouped-bar" || selection.series.length > 1) &&
         validateChart({ ...selection, type }, result).spec.type === type),
   );
-  const data = plotRows(result, spec).map((row) => ({
-    ...row,
-    ...Object.fromEntries(
-      spec.series.map((series) => [
-        series.column,
-        row[series.column] === null ? null : Number(row[series.column]),
-      ]),
-    ),
-  }));
+  const trend = spec.type === "line" || spec.type === "area";
+  const categoryPageSize = narrow ? 8 : compact ? 14 : 24;
+  const allPoints = chartPoints(result, spec, plotRows(result, spec));
+  const temporal =
+    trend &&
+    allPoints.length > 0 &&
+    allPoints.every((point) => point.time !== null);
+  const paginated = spec.type === "bar" || spec.type === "grouped-bar";
+  // Keep the same baseline and scale when paging through groups.
+  let barMin = 0;
+  let barMax = 0;
+  if (paginated) {
+    for (const point of allPoints) {
+      for (const value of point.series) {
+        if (value !== null && Number.isFinite(value)) {
+          barMin = Math.min(barMin, value);
+          barMax = Math.max(barMax, value);
+        }
+      }
+    }
+  }
+  const lastPage = Math.max(
+    0,
+    Math.ceil(allPoints.length / categoryPageSize) - 1,
+  );
+  const currentPage = paginated ? Math.min(page, lastPage) : 0;
+  const start = currentPage * categoryPageSize;
+  const data = paginated
+    ? allPoints.slice(start, start + categoryPageSize)
+    : allPoints;
   const toggleSeries = (name: string, checked: boolean) => {
+    setPage(0);
     const column = result.columns.find((column) => column.name === name)!;
     const series = checked
       ? [...selection.series, { column: name, label: column.label || name }]
@@ -331,10 +410,57 @@ export function Visualization({
           : selection.type;
     setSelection({ ...selection, series, type });
   };
-  const tooltip = (value: unknown) =>
-    typeof value === "number"
-      ? value.toLocaleString("vi-VN", { maximumFractionDigits: 6 })
-      : String(value ?? "NULL");
+  const dateFormat = new Intl.DateTimeFormat(numberLocale, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  });
+  const axisLabel = (value: string | number) => {
+    if (temporal && typeof value === "number") return dateFormat.format(value);
+    const label = allPoints[Number(value)]?.category ?? String(value);
+    return label.length > 18
+      ? `${Array.from(label).slice(0, 17).join("")}…`
+      : label;
+  };
+  const yLabel = (value: number) =>
+    value.toLocaleString(numberLocale, {
+      notation: "compact",
+      maximumFractionDigits: 2,
+    });
+  const tooltipValue = (point: ChartPoint | undefined, index: number) => {
+    const column = result.columns.find(
+      (item) => item.name === spec.series[index]?.column,
+    );
+    return formatValue(point?.original[index], column, numberLocale);
+  };
+  const renderTooltip = (
+    active: boolean | undefined,
+    point: ChartPoint | undefined,
+  ) =>
+    active && point ? (
+      <div className="chart-tooltip">
+        <strong>{point.category}</strong>
+        {spec.series.map((series, index) => (
+          <div key={series.column}>
+            <span>{series.label}</span>
+            <strong>{tooltipValue(point, index)}</strong>
+          </div>
+        ))}
+      </div>
+    ) : null;
+  const exportSvg = () => {
+    const chart = ref.current?.querySelector(".chart-area .recharts-surface");
+    if (!(chart instanceof SVGSVGElement)) {
+      setFullscreenError(t("Chưa có biểu đồ để tải."));
+      return;
+    }
+    const svg = chart.cloneNode(true) as SVGSVGElement;
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    downloadText(
+      "chart.svg",
+      new XMLSerializer().serializeToString(svg),
+      "image/svg+xml",
+    );
+  };
   return (
     <div
       ref={ref}
@@ -347,44 +473,48 @@ export function Visualization({
               {!compact && (
                 <h3>
                   <BarChart3 size={19} />
-                  {spec.title}
+                  {t(spec.title)}
                 </h3>
               )}
               {spec.type !== "number" && (
                 <Button
-                  title="Mở biểu đồ toàn màn hình"
+                  title={t("Toàn màn hình")}
                   onClick={() =>
                     void ref.current
                       ?.requestFullscreen?.()
                       .catch(() =>
                         setFullscreenError(
-                          "Trình duyệt không cho phép chế độ toàn màn hình.",
+                          t("Trình duyệt không cho phép chế độ toàn màn hình."),
                         ),
                       )
                   }
                 >
                   <Maximize2 size={16} />
-                  <span>Toàn màn hình</span>
+                  <span>{t("Toàn màn hình")}</span>
                 </Button>
               )}
             </div>
           )}
           {available.length > 1 && (
-            <div className="chart-switcher" aria-label="Loại hiển thị">
+            <div className="chart-switcher" aria-label={t("Loại hiển thị")}>
               {available.map((type) => (
                 <Button
                   key={type}
                   variant={spec.type === type ? "primary" : "secondary"}
-                  onClick={() => setSelection({ ...selection, type })}
+                  aria-pressed={spec.type === type}
+                  onClick={() => {
+                    setPage(0);
+                    setSelection({ ...selection, type });
+                  }}
                 >
-                  {labels[type]}
+                  {t(labels[type])}
                 </Button>
               ))}
             </div>
           )}
           {(validated.reason || original.reason) && (
             <Notice tone="warning">
-              {validated.reason || original.reason}
+              {t(validated.reason ?? original.reason ?? "")}
             </Notice>
           )}
           {fullscreenError && <Notice>{fullscreenError}</Notice>}
@@ -399,28 +529,32 @@ export function Visualization({
                   result.columns.find(
                     (column) => column.name === spec.series[0].column,
                   ),
+                  numberLocale,
                 )}
               </strong>
               <span>
                 {result.columns.find(
                   (column) => column.name === spec.series[0].column,
-                )?.unit || "Giá trị trả về từ warehouse"}
+                )?.unit || t("Giá trị trả về từ warehouse")}
               </span>
               <CopyButton
                 text={String(result.rows[0]?.[spec.series[0].column] ?? "NULL")}
-                label="Sao chép giá trị gốc"
+                label={t("Sao chép giá trị gốc")}
               />
             </div>
           ) : data.length ? (
             <>
-              <div className="chart-area" role="img" aria-label={spec.title}>
+              <div
+                className="chart-area chart-canvas"
+                aria-label={t(spec.title)}
+              >
                 <ResponsiveContainer width="100%" height="100%">
                   {spec.type === "pie" ? (
                     <PieChart>
                       <Pie
                         data={data}
-                        dataKey={spec.series[0].column}
-                        nameKey={spec.x}
+                        dataKey={(point: ChartPoint) => point.series[0]}
+                        nameKey="category"
                         outerRadius="75%"
                         paddingAngle={2}
                         isAnimationActive={false}
@@ -432,8 +566,17 @@ export function Visualization({
                           />
                         ))}
                       </Pie>
-                      <Tooltip formatter={tooltip} />
-                      <Legend />
+                      <Tooltip
+                        content={({ active, payload }) =>
+                          renderTooltip(active, payload?.[0]?.payload)
+                        }
+                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
+                      />
+                      {data.length <= 12 && (
+                        <Legend
+                          wrapperStyle={{ paddingTop: 12, fontSize: 12 }}
+                        />
+                      )}
                     </PieChart>
                   ) : spec.type === "line" ? (
                     <LineChart
@@ -442,7 +585,12 @@ export function Visualization({
                     >
                       <CartesianGrid stroke="#e5edf8" strokeDasharray="3 3" />
                       <XAxis
-                        dataKey={spec.x}
+                        dataKey={temporal ? "time" : "index"}
+                        type={temporal ? "number" : "category"}
+                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
+                        scale={temporal ? "time" : "auto"}
+                        tickFormatter={axisLabel}
+                        tickMargin={10}
                         stroke="#8191ac"
                         tick={{ fontSize: 11 }}
                         minTickGap={20}
@@ -450,19 +598,20 @@ export function Visualization({
                       <YAxis
                         stroke="#8191ac"
                         tick={{ fontSize: 11 }}
-                        tickFormatter={(n) =>
-                          Number(n).toLocaleString("vi-VN", {
-                            notation: "compact",
-                          })
-                        }
+                        tickFormatter={yLabel}
                       />
-                      <Tooltip formatter={tooltip} />
-                      <Legend />
+                      <Tooltip
+                        content={({ active, payload }) =>
+                          renderTooltip(active, payload?.[0]?.payload)
+                        }
+                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
+                      />
+                      <Legend wrapperStyle={{ paddingTop: 12, fontSize: 12 }} />
                       {spec.series.map((series, index) => (
                         <Line
                           key={series.column}
-                          type="monotone"
-                          dataKey={series.column}
+                          type="linear"
+                          dataKey={(point: ChartPoint) => point.series[index]}
                           name={series.label}
                           stroke={colors[index % colors.length]}
                           strokeWidth={2.5}
@@ -479,25 +628,28 @@ export function Visualization({
                     >
                       <CartesianGrid stroke="#e5edf8" strokeDasharray="3 3" />
                       <XAxis
-                        dataKey={spec.x}
+                        dataKey={temporal ? "time" : "index"}
+                        type={temporal ? "number" : "category"}
+                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
+                        scale={temporal ? "time" : "auto"}
+                        tickFormatter={axisLabel}
+                        tickMargin={10}
                         tick={{ fontSize: 11 }}
                         minTickGap={20}
                       />
-                      <YAxis
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={(n) =>
-                          Number(n).toLocaleString("vi-VN", {
-                            notation: "compact",
-                          })
+                      <YAxis tick={{ fontSize: 11 }} tickFormatter={yLabel} />
+                      <Tooltip
+                        content={({ active, payload }) =>
+                          renderTooltip(active, payload?.[0]?.payload)
                         }
+                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
                       />
-                      <Tooltip formatter={tooltip} />
-                      <Legend />
+                      <Legend wrapperStyle={{ paddingTop: 12, fontSize: 12 }} />
                       {spec.series.map((series, index) => (
                         <Area
                           key={series.column}
-                          type="monotone"
-                          dataKey={series.column}
+                          type="linear"
+                          dataKey={(point: ChartPoint) => point.series[index]}
                           name={series.label}
                           stroke={colors[index % colors.length]}
                           fill={colors[index % colors.length]}
@@ -508,13 +660,19 @@ export function Visualization({
                     </AreaChart>
                   ) : (
                     <BarChart
+                      accessibilityLayer
                       data={data}
                       barCategoryGap="24%"
                       margin={{ top: 20, right: 20, left: 10, bottom: 15 }}
                     >
                       <CartesianGrid vertical={false} stroke="#e5edf8" />
                       <XAxis
-                        dataKey={spec.x}
+                        dataKey={temporal ? "time" : "index"}
+                        type={temporal ? "number" : "category"}
+                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
+                        scale={temporal ? "time" : "auto"}
+                        tickFormatter={axisLabel}
+                        tickMargin={10}
                         tick={{ fontSize: 11 }}
                         minTickGap={14}
                         stroke="#8191ac"
@@ -522,20 +680,61 @@ export function Visualization({
                       <YAxis
                         tick={{ fontSize: 11 }}
                         stroke="#8191ac"
-                        tickFormatter={(n) =>
-                          Number(n).toLocaleString("vi-VN", {
-                            notation: "compact",
-                          })
-                        }
+                        tickFormatter={yLabel}
+                        domain={[barMin, barMin === barMax ? 1 : barMax]}
                       />
-                      <Tooltip formatter={tooltip} />
-                      <Legend />
+                      <Tooltip
+                        content={({ active, payload }) =>
+                          renderTooltip(active, payload?.[0]?.payload)
+                        }
+                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
+                      />
+                      <Legend
+                        wrapperStyle={{ paddingTop: 12, fontSize: 12 }}
+                        content={() => (
+                          <ul className="chart-legend">
+                            {spec.series.map((series, index) => (
+                              <li key={series.column}>
+                                <i
+                                  style={{
+                                    background: colors[index % colors.length],
+                                  }}
+                                />
+                                {series.label}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      />
+                      <defs>
+                        {spec.series.map((series, index) => (
+                          <linearGradient
+                            key={series.column}
+                            id={`${gradientId}-${index}`}
+                            x1="0%"
+                            y1="0%"
+                            x2="0%"
+                            y2="100%"
+                          >
+                            <stop
+                              offset="0%"
+                              stopColor={colors[index % colors.length]}
+                            />
+                            <stop
+                              offset="100%"
+                              stopColor={colors[index % colors.length]}
+                              stopOpacity="0.62"
+                            />
+                          </linearGradient>
+                        ))}
+                      </defs>
+                      <ReferenceLine y={0} stroke="#9cb1d0" />
                       {spec.series.map((series, index) => (
                         <Bar
                           key={series.column}
-                          dataKey={series.column}
+                          dataKey={(point: ChartPoint) => point.series[index]}
                           name={series.label}
-                          fill={colors[index % colors.length]}
+                          fill={`url(#${gradientId}-${index})`}
                           radius={[4, 4, 0, 0]}
                           maxBarSize={68}
                           isAnimationActive={false}
@@ -545,12 +744,57 @@ export function Visualization({
                   )}
                 </ResponsiveContainer>
               </div>
-              <p className="chart-caption">
-                {result.rows.length} dòng đang hiển thị /{" "}
-                {result.returnedRowCount} dòng snapshot
-                {result.truncated ? " (đã giới hạn)" : ""}. Giá trị gốc được giữ
-                nguyên trong bảng và CSV.
-              </p>
+              <div className="chart-footer">
+                <p className="chart-caption" role="status">
+                  {t("Dòng trên biểu đồ")}{" "}
+                  <strong>
+                    {start + 1}–{start + data.length}
+                  </strong>{" "}
+                  / {result.returnedRowCount.toLocaleString(numberLocale)}
+                  {result.truncated
+                    ? ` · ${t("Kết quả đã được giới hạn")}`
+                    : ""}
+                </p>
+                {paginated && lastPage > 0 && (
+                  <div
+                    className="inline-actions"
+                    role="group"
+                    aria-label={t("Phạm vi biểu đồ")}
+                  >
+                    <Button
+                      disabled={currentPage === 0}
+                      onClick={() => setPage(currentPage - 1)}
+                    >
+                      {t("Nhóm trước")}
+                    </Button>
+                    <Button
+                      disabled={currentPage === lastPage}
+                      onClick={() => setPage(currentPage + 1)}
+                    >
+                      {t("Nhóm sau")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {!compact && (
+                <div className="chart-preview">
+                  <div className="inline-actions">
+                    <Button
+                      aria-expanded={showPreview}
+                      onClick={() => setShowPreview(!showPreview)}
+                    >
+                      {showPreview
+                        ? t("Ẩn bảng xem trước")
+                        : t("Xem dữ liệu biểu đồ")}
+                    </Button>
+                    <Button onClick={exportSvg}>
+                      <Download size={16} />
+                      {t("Tải biểu đồ SVG")}
+                    </Button>
+                  </div>
+                  {showPreview && <SnapshotTable result={result} />}
+                </div>
+              )}
             </>
           ) : (
             <Empty />
@@ -560,16 +804,17 @@ export function Visualization({
           <aside className="chart-inspector">
             <h3>
               <SlidersHorizontal size={18} />
-              Thiết lập biểu đồ
+              {t("Thiết lập biểu đồ")}
             </h3>
-            <Field label="Cột trục X">
+            <Field label={t("Cột trục X")}>
               <select
                 value={selection.x || ""}
-                onChange={(event) =>
-                  setSelection({ ...selection, x: event.target.value })
-                }
+                onChange={(event) => {
+                  setPage(0);
+                  setSelection({ ...selection, x: event.target.value });
+                }}
               >
-                <option value="">Chọn trục phân tích</option>
+                <option value="">{t("Chọn trục phân tích")}</option>
                 {axes.map((column) => (
                   <option key={column.name} value={column.name}>
                     {column.label || column.name}
@@ -578,7 +823,7 @@ export function Visualization({
               </select>
             </Field>
             <div className="field series-options">
-              <span>Chuỗi dữ liệu</span>
+              <span>{t("Chuỗi dữ liệu")}</span>
               {numeric.map((column, index) => {
                 const selected = selection.series.some(
                   (series) => series.column === column.name,
@@ -594,7 +839,7 @@ export function Visualization({
                     key={column.name}
                     title={
                       !compatible && !selected
-                        ? "Đơn vị khác hoặc chưa được xác định"
+                        ? t("Đơn vị khác hoặc chưa được xác định")
                         : ""
                     }
                   >
@@ -626,10 +871,19 @@ export function Visualization({
             <div className="chart-info">
               <BarChart3 size={19} />
               <p>
-                Biểu đồ chỉ dùng các cột và dòng trong kết quả thật. Nhiều chuỗi
-                chỉ ghép khi đã xác định cùng đơn vị.
+                {t("Nhiều chuỗi chỉ hiển thị cùng nhau khi có cùng đơn vị.")}
               </p>
             </div>
+            {spec.type !== "table" && (
+              <dl className="chart-facts">
+                <dt>{t("Loại hiển thị")}</dt>
+                <dd>{t(labels[spec.type])}</dd>
+                <dt>{t("Đơn vị")}</dt>
+                <dd>{selectedUnit || "—"}</dd>
+                <dt>{t("Số dòng kết quả")}</dt>
+                <dd>{result.returnedRowCount.toLocaleString(numberLocale)}</dd>
+              </dl>
+            )}
             {spec.reason && <p className="muted">{spec.reason}</p>}
           </aside>
         )}
