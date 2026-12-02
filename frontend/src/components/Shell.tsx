@@ -409,7 +409,7 @@ export function Shell() {
         </header>
         <main id="main" tabIndex={-1}>
           {(authError || auth.error) && (
-            <Notice tone="error">{authError || auth.error}</Notice>
+            <Notice tone="error">{t(authError || auth.error || "")}</Notice>
           )}
           {auth.ready &&
             ((auth.localMode && !auth.can("ADMIN")) ||

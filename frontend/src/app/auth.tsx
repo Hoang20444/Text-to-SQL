@@ -41,6 +41,21 @@ const localAuth =
   import.meta.env.DEV && import.meta.env.VITE_LOCAL_AUTH === "true";
 let localToken: string | null = null;
 const configured = Boolean(authority && client);
+const signedOutKey = "nla-oidc-signed-out";
+
+function beginSignIn(client: UserManager) {
+  return client.signinRedirect({
+    state: { returnTo: window.location.pathname + window.location.search },
+  });
+}
+
+export function needsInitialSignIn(
+  user: User | null,
+  explicitlySignedOut: boolean,
+) {
+  return user === null && !explicitlySignedOut;
+}
+
 export function isOidcAuthorityAllowed(
   value: string,
   development: boolean,
@@ -170,12 +185,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   : "/";
               window.history.replaceState({}, "", safe);
               window.dispatchEvent(new PopStateEvent("popstate"));
+              sessionStorage.removeItem(signedOutKey);
               return u;
             }
-            return m.getUser();
+            const user = await m.getUser();
+            if (
+              needsInitialSignIn(
+                user,
+                sessionStorage.getItem(signedOutKey) === "true",
+              )
+            ) {
+              await beginSignIn(m);
+            }
+            return user;
           })();
           const u = await initialSession;
-          if (live) setUser(u && !u.expired ? u : null);
+          if (live) {
+            setUser(u && !u.expired ? u : null);
+            if (u?.expired)
+              setError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+          }
         }
       } catch {
         if (live)
@@ -250,9 +279,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async () => {
     if (!manager)
       throw new Error("Cần cấu hình OIDC authority và public client ID.");
-    await manager.signinRedirect({
-      state: { returnTo: window.location.pathname + window.location.search },
-    });
+    await beginSignIn(manager);
   };
   const logout = async () => {
     if (localAuth) {
@@ -262,8 +289,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (manager) {
-      await manager.signoutRedirect();
-      setUser(null);
+      sessionStorage.setItem(signedOutKey, "true");
+      try {
+        await manager.signoutRedirect();
+        setUser(null);
+      } catch (failure) {
+        sessionStorage.removeItem(signedOutKey);
+        throw failure;
+      }
     }
   };
   return (
