@@ -31,6 +31,16 @@ const Query = lazy(() =>
   Settings = lazy(() =>
     import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
   );
+const Catalog = lazy(() =>
+  import("./pages/CatalogPage").then((module) => ({
+    default: module.CatalogPage,
+  })),
+);
+const Warehouses = lazy(() =>
+  import("./pages/WarehousesPage").then((module) => ({
+    default: module.WarehousesPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -45,6 +55,10 @@ export function AppRoutes() {
           <Route path="evaluation" element={<Evaluation />} />
           <Route path="evaluation/results/:resultId" element={<Evaluation />} />
           <Route path="monitoring" element={<Monitoring />} />
+          <Route path="catalog" element={<Catalog />} />
+          <Route path="catalog/:section" element={<Catalog />} />
+          <Route path="catalog/:section/:itemId" element={<Catalog />} />
+          <Route path="warehouses" element={<Warehouses />} />
           <Route path="settings" element={<Settings />} />
           <Route
             path="auth/silent-callback"
