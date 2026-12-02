@@ -610,11 +610,7 @@ export function ResultPage() {
               </Card>
             )}
             {active === "visualization" && (
-              <Card
-                className={
-                  q.result && scalarColumn(q.result) ? "scalar-result-card" : ""
-                }
-              >
+              <Card className="result-visualization-card">
                 {q.result ? (
                   <SnapshotVisualization
                     key={id}

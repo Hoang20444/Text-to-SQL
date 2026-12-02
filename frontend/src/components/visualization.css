@@ -51,13 +51,22 @@
 
 .bi-chart-icon {
   display: grid;
-  flex: 0 0 40px;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  color: #16499f;
-  background: #eaf2ff;
+  flex: 0 0 auto;
+  color: #496278;
+  padding-block-start: 3px;
+}
+
+.bi-chart-header-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.bi-chart-header-actions:empty {
+  display: none;
 }
 
 .bi-chart-heading h3 {
@@ -76,15 +85,11 @@
 
 .bi-chart-unit {
   flex: 0 0 auto;
-  padding: 4px 8px;
-  border: 1px solid var(--chart-border);
-  border-radius: 7px;
-  background: #f3f8ff;
-  color: #254b86;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.3;
   max-width: 100%;
+  color: var(--chart-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 

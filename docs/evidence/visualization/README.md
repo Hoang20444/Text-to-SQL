@@ -77,6 +77,12 @@ Browser rê chuột trên cả 22 ca SQL, đọc tooltip thực do trình duyệ
 
 [Tooltip bảy chuỗi](multiseries/light-seven-series.png) · [Tooltip nhiều chuỗi trên màn 390 px](multiseries/light-dense-mobile.png) · [Dải KPI](06-number.png) · [KPI trên màn 390 px](kpi-mobile.png).
 
+## Bố cục màn biểu đồ
+
+Chrome kiểm lại 73 ca với bố cục mới. Kết quả SQL và tooltip của 22 kiểu vẫn được đối chiếu. Trên snapshot SQL Server qua OIDC, phím Enter mở bộ chọn kiểu và chuyển focus vào danh sách. Phím Space mở hoặc đóng thiết lập cột. Phím Enter trên mục xem dữ liệu mở bảng nguồn. Quay về mặc định đặt focus tại nút chọn kiểu. Đã xuất SVG ở cả hai giao diện. Vùng vẽ chiếm đủ 1.065 px trên desktop tiếng Việt và 326 px trên màn tiếng Anh 390 px. Định dạng số theo locale trình duyệt.
+
+[Phân tán](workbench-layout/scatter-vi.png) · [Hộp phân phối](workbench-layout/box-vi.png) · [Ma trận nhiệt 390 px](workbench-layout/heatmap-390-vi.png) · [Biểu đồ cột 390 px, tiếng Anh](workbench-layout/column-390-en.png).
+
 ## Ollama với câu hỏi phức tạp
 
 [Ma trận sáu ca và cách chạy lại](ollama-complex.md) đối chiếu alias, snapshot đầy đủ và dữ liệu biểu đồ. [Pareto nhiều bảng](ollama-complex/pareto.png) · [Cột chồng nhiều chiều](ollama-complex/stacked-bar.png) · [Bong bóng đã phóng vùng tập trung](ollama-complex/bubble-focus.png).

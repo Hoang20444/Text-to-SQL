@@ -219,3 +219,11 @@ Commit `fix(ai): resolve warehouse table mentions accurately and efficiently`.
 - Tối ưu bộ chọn ngữ cảnh Sprint 2 (T-2.1.2). Sửa nhận diện tên bảng có dấu chấm hoặc dấu nháy trong tên đã trích dẫn. Khớp cụm từ theo từ, dùng chỉ mục tên bảng, độ dài và ký tự lặp khi so khớp gần. Giữ quy tắc từ chối tên mơ hồ. Luồng này thuộc ứng dụng, không sửa Wren Engine hoặc MCP Toolbox for Databases.
 - PASS 544 test AI và profile, kiểm chứng Sprint 2 về rút 32 bảng còn 2 và giữ đường JOIN. Trên danh mục synthetic 1.001 bảng, tám câu, trung vị 7 lượt xen kẽ, thời gian CPU bộ chọn từ 161,2 xuống 20,0 ms/câu với khớp gần và từ 56,7 xuống 8,4 ms khi chỉ khớp chính xác. Kết quả chọn bảng của các câu đo bằng baseline. Chưa đo độ trễ tổng của mô hình.
 - Ollama local qwen3:4b sinh SELECT COUNT với tên album chính xác, đối chiếu SQL thực trên PostgreSQL Chinook được 347. Bản cũ và bản mới cùng phân giải albummm về public.album, nhưng model từ chối với INSUFFICIENT_CONTEXT ở cả hai. Không kiểm thử provider online.
+
+## 2026-12-02 20:58 UTC+07 · Frontend và QA · module/analytics-report-and-charts
+
+Commit `refactor(frontend): simplify the visualization workbench layout`.
+
+- Tinh chỉnh hạng mục kết quả và biểu đồ đã triển khai từ Sprint 4 (T-4.3.1). Tiêu đề và nhóm thao tác rõ, khung vẽ chiếm hết chiều rộng cột, bớt nền và khung bọc. Thiết lập cột chỉ mở khi cần. Mục xem dữ liệu nguồn hiển thị số dòng và cho mở bảng ngay dưới hình.
+- PASS build, Prettier, 258 Vitest và 73 ca Chrome. Đọc tooltip trên 22/22 loại. Với truy vấn SQL Server qua OIDC, kiểm bàn phím, tiêu điểm, bảng nguồn và xuất SVG trên desktop tiếng Việt 1.440 px và màn tiếng Anh 390 px. Kiểm hiển thị và tương tác song ngữ, chưa có thẩm định bản ngữ độc lập.
+- Lưu 4 ảnh sau kiểm thử tại `docs/evidence/visualization/workbench-layout/`. Biểu đồ dùng renderer, logic ngữ nghĩa và dữ liệu truy vấn đang có.

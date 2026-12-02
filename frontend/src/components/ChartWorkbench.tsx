@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { BarChart3, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronDown, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { ChartSchema, type ChartSpec, type QueryResult } from "../api/schema";
 import { useLocale } from "../app/providers";
 import { Button, Field, Notice } from "./ui";
@@ -198,6 +198,10 @@ export function ChartWorkbench({
 }) {
   const { locale } = useLocale();
   const translate = useChartCopy();
+  const mappingId = useId();
+  const workbenchId = useId();
+  const modeControlId = useId();
+  const moveFocus = useRef(false);
   const language = locale === "en" ? "en" : "vi";
   const l = language === "en" ? 1 : 0;
   const label = (key: keyof typeof words) => words[key][l];
@@ -215,6 +219,11 @@ export function ChartWorkbench({
             (hint?.group || (hint?.series.length ?? 0) > 1)))),
     ),
   );
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    document.getElementById(modeControlId)?.focus();
+  }, [expanded, modeControlId]);
   const [kind, setKind] = useState<CatalogueKind>(suggested ?? "column");
   const [editFields, setEditFields] = useState(false);
   const [summaryBox, setSummaryBox] = useState(false);
@@ -355,298 +364,9 @@ export function ChartWorkbench({
           : chartName;
   const cohortKey = JSON.stringify([fields.x, fields.value, fields.order]);
   const needsCohort = kind === "funnel" && verifiedCohort !== cohortKey;
-  return (
-    <div className="chart-workbench">
-      <header className="chart-workbench-nav">
-        {expanded && (
-          <div className="chart-workbench-heading">
-            <div>
-              <p className="chart-workbench-kicker">
-                {analysisHeading === chartName
-                  ? label(levelNames[chartCatalogue[kind].level - 1])
-                  : chartName}
-              </p>
-              <h2>{analysisHeading}</h2>
-            </div>
-            <div className="chart-workbench-controls">
-              <Field label={label("format")}>
-                <select
-                  value={kind}
-                  onChange={(event) => {
-                    setKind(event.target.value as CatalogueKind);
-                    setEditFields(false);
-                  }}
-                >
-                  {levelNames.map((name, index) => (
-                    <optgroup key={name} label={label(name)}>
-                      {catalogueKinds
-                        .filter(
-                          (item) => chartCatalogue[item].level === index + 1,
-                        )
-                        .map((item) => (
-                          <option key={item} value={item}>
-                            {chartTitle(item, language)}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </Field>
-              <Button
-                aria-expanded={requiresMapping || editFields}
-                onClick={() => setEditFields(!editFields)}
-                disabled={requiresMapping}
-              >
-                <SlidersHorizontal size={16} aria-hidden="true" />
-                {label("setup")}
-                <ChevronDown size={14} aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-        )}
-        <Button
-          className="chart-view-reset"
-          onClick={() => setExpanded(!expanded)}
-          aria-expanded={expanded}
-        >
-          {expanded ? <BarChart3 size={17} /> : <SlidersHorizontal size={17} />}
-          {label(expanded ? "close" : "open")}
-        </Button>
-      </header>
-      {expanded ? (
-        <>
-          <fieldset
-            className="chart-workbench-fields"
-            hidden={!requiresMapping && !editFields}
-          >
-            <legend>{label("fields")}</legend>
-            {kind === "box" && (
-              <Field label={label("boxInput")}>
-                <select
-                  value={summaryBox ? "summary" : "raw"}
-                  onChange={(event) =>
-                    setSummaryBox(event.target.value === "summary")
-                  }
-                >
-                  <option value="raw">{label("raw")}</option>
-                  <option value="summary">{label("summary")}</option>
-                </select>
-              </Field>
-            )}
-            {inputs.map((input) => (
-              <Field key={input.field} label={input.label[l]}>
-                <select
-                  value={fields[input.field] ?? ""}
-                  onChange={(event) => changes(input.field, event.target.value)}
-                >
-                  <option value="">
-                    {"optional" in input ? label("optional") : label("choose")}
-                  </option>
-                  {eligibleColumns(result.columns, input.columns).map(
-                    (column) => (
-                      <option key={column.name} value={column.name}>
-                        {column.label || column.name}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </Field>
-            ))}
-            {wide && (
-              <fieldset className="chart-series-picker">
-                <legend>{label("series")}</legend>
-                <div className="chart-series-heading">
-                  <p>{label("unitHelp")}</p>
-                  <div>
-                    <Button
-                      disabled={
-                        bulkSeries.length === 0 ||
-                        bulkSeries.length > multiSeriesLimit ||
-                        (explicitSeries.length === bulkSeries.length &&
-                          bulkSeries.every((name) =>
-                            explicitSeries.includes(name),
-                          ))
-                      }
-                      onClick={() =>
-                        setSeriesSelections((previous) => ({
-                          ...previous,
-                          [kind]: bulkSeries,
-                        }))
-                      }
-                    >
-                      {label("allSeries")}
-                    </Button>
-                    <Button
-                      disabled={!explicitSeries.length}
-                      onClick={() =>
-                        setSeriesSelections((previous) => ({
-                          ...previous,
-                          [kind]: [],
-                        }))
-                      }
-                    >
-                      {label("clearSeries")}
-                    </Button>
-                  </div>
-                </div>
-                <div className="chart-series-options">
-                  {seriesOptions.map((column) => {
-                    const isSelected = explicitSeries.includes(column.name);
-                    const name = column.label || column.name;
-                    return (
-                      <div key={column.name} className="chart-series-option">
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            disabled={
-                              !isSelected &&
-                              explicitSeries.length >= multiSeriesLimit
-                            }
-                            onChange={(event) =>
-                              setSeriesSelections((previous) => ({
-                                ...previous,
-                                [kind]: event.target.checked
-                                  ? [...explicitSeries, column.name]
-                                  : explicitSeries.filter(
-                                      (value) => value !== column.name,
-                                    ),
-                              }))
-                            }
-                          />
-                          {name}
-                        </label>
-                        {column.unit ? (
-                          <span>{column.unit}</span>
-                        ) : (
-                          isSelected &&
-                          explicitSeries.length > 1 && (
-                            <input
-                              type="text"
-                              aria-label={`${label("unit")} · ${name}`}
-                              maxLength={24}
-                              value={seriesUnits[column.name] ?? ""}
-                              placeholder={label("unit")}
-                              onChange={(event) =>
-                                setSeriesUnits((previous) => ({
-                                  ...previous,
-                                  [column.name]: event.target.value,
-                                }))
-                              }
-                            />
-                          )
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-            {kind === "histogram" && (
-              <Field label={label("bins")}>
-                <input
-                  type="number"
-                  min={2}
-                  max={40}
-                  step={1}
-                  value={binsInput}
-                  placeholder={label("auto")}
-                  aria-invalid={invalidBins}
-                  onChange={(event) => setBinsInput(event.target.value)}
-                />
-              </Field>
-            )}
-          </fieldset>
-          {kind === "funnel" && !requiresMapping && (
-            <div className="chart-cohort">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!needsCohort}
-                  onChange={(event) =>
-                    setVerifiedCohort(
-                      event.target.checked ? cohortKey : undefined,
-                    )
-                  }
-                />
-                {label("cohort")}
-              </label>
-              <p>{label("cohortHelp")}</p>
-            </div>
-          )}
-          {wide &&
-            explicitSeries.length > 1 &&
-            !missingUnits &&
-            !explicitSeries.some((name) =>
-              Boolean(
-                seriesUnits[name]?.trim() ||
-                seriesOptions.find((column) => column.name === name)?.unit,
-              ),
-            ) && <p className="chart-unit-note">{label("untyped")}</p>}
-          {requiresMapping ? (
-            <Notice tone="warning">
-              {missingUnits
-                ? translate(
-                    "Khai báo đơn vị cho mọi chuỗi trước khi ghép với các chuỗi đã có đơn vị.",
-                  )
-                : label(
-                    invalidBins
-                      ? "badBins"
-                      : duplicate
-                        ? "distinct"
-                        : seriesMissing
-                          ? "selectSeries"
-                          : "missing",
-                  )}
-            </Notice>
-          ) : (
-            !needsCohort && (
-              <section
-                className={`chart-workbench-plot${kind === "number" ? " chart-workbench-plot--kpi" : ""}`}
-                aria-label={chartName}
-              >
-                {kind !== "number" && (
-                  <div className="chart-plot-context">
-                    <span>
-                      {new Intl.NumberFormat(navigator.language).format(
-                        result.rows.length,
-                      )}{" "}
-                      {label("rows")}
-                    </span>
-                    {(result.truncated ||
-                      result.rows.length < result.returnedRowCount) && (
-                      <span className="chart-plot-limit">
-                        {label("limited")}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <MappedChart
-                  result={result}
-                  kind={kind}
-                  fields={activeFields}
-                  wideMeasures={wide ? explicitSeries : undefined}
-                  units={wide ? seriesUnits : undefined}
-                  bins={bins}
-                  language={language}
-                  errors={{
-                    groups: label("groups"),
-                    twoMeasures: label("twoMeasures"),
-                  }}
-                  translate={translate}
-                />
-              </section>
-            )
-          )}
-          <details
-            className="chart-workbench-data"
-            onToggle={(event) => setOpenData(event.currentTarget.open)}
-          >
-            <summary>{label("inspect")}</summary>
-            {openData && <SnapshotTable result={result} />}
-          </details>
-        </>
-      ) : (
+  if (!expanded) {
+    return (
+      <div className="chart-workbench">
         <Visualization
           spec={
             hint &&
@@ -666,8 +386,306 @@ export function ChartWorkbench({
               : null
           }
           result={result}
+          headerAction={
+            <Button
+              id={modeControlId}
+              className="chart-workbench-action"
+              onClick={() => {
+                moveFocus.current = true;
+                setExpanded(true);
+              }}
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              {label("open")}
+            </Button>
+          }
         />
-      )}
+      </div>
+    );
+  }
+
+  const showMapping = requiresMapping || editFields;
+  return (
+    <div className="chart-workbench">
+      <section
+        className="chart-workbench-content"
+        aria-labelledby={workbenchId}
+      >
+        <header className="chart-workbench-header">
+          <h2 id={workbenchId}>{analysisHeading}</h2>
+          <div className="chart-workbench-controls">
+            <Field label={label("format")}>
+              <select
+                id={modeControlId}
+                value={kind}
+                onChange={(event) => {
+                  setKind(event.target.value as CatalogueKind);
+                  setEditFields(false);
+                }}
+              >
+                {levelNames.map((name, index) => (
+                  <optgroup key={name} label={label(name)}>
+                    {catalogueKinds
+                      .filter(
+                        (item) => chartCatalogue[item].level === index + 1,
+                      )
+                      .map((item) => (
+                        <option key={item} value={item}>
+                          {chartTitle(item, language)}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Button
+              className="chart-workbench-action"
+              aria-expanded={showMapping}
+              aria-controls={mappingId}
+              onClick={() => setEditFields(!editFields)}
+              disabled={requiresMapping}
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              {label("setup")}
+              <ChevronDown size={14} aria-hidden="true" />
+            </Button>
+            <Button
+              className="chart-view-reset"
+              variant="ghost"
+              onClick={() => {
+                moveFocus.current = true;
+                setOpenData(false);
+                setExpanded(false);
+              }}
+            >
+              <RotateCcw size={15} aria-hidden="true" />
+              {label("close")}
+            </Button>
+          </div>
+        </header>
+        <fieldset
+          className="chart-workbench-fields"
+          id={mappingId}
+          hidden={!showMapping}
+        >
+          <legend>{label("fields")}</legend>
+          {kind === "box" && (
+            <Field label={label("boxInput")}>
+              <select
+                value={summaryBox ? "summary" : "raw"}
+                onChange={(event) =>
+                  setSummaryBox(event.target.value === "summary")
+                }
+              >
+                <option value="raw">{label("raw")}</option>
+                <option value="summary">{label("summary")}</option>
+              </select>
+            </Field>
+          )}
+          {inputs.map((input) => (
+            <Field key={input.field} label={input.label[l]}>
+              <select
+                value={fields[input.field] ?? ""}
+                onChange={(event) => changes(input.field, event.target.value)}
+              >
+                <option value="">
+                  {"optional" in input ? label("optional") : label("choose")}
+                </option>
+                {eligibleColumns(result.columns, input.columns).map(
+                  (column) => (
+                    <option key={column.name} value={column.name}>
+                      {column.label || column.name}
+                    </option>
+                  ),
+                )}
+              </select>
+            </Field>
+          ))}
+          {wide && (
+            <fieldset className="chart-series-picker">
+              <legend>{label("series")}</legend>
+              <div className="chart-series-heading">
+                <p>{label("unitHelp")}</p>
+                <div>
+                  <Button
+                    disabled={
+                      bulkSeries.length === 0 ||
+                      bulkSeries.length > multiSeriesLimit ||
+                      (explicitSeries.length === bulkSeries.length &&
+                        bulkSeries.every((name) =>
+                          explicitSeries.includes(name),
+                        ))
+                    }
+                    onClick={() =>
+                      setSeriesSelections((previous) => ({
+                        ...previous,
+                        [kind]: bulkSeries,
+                      }))
+                    }
+                  >
+                    {label("allSeries")}
+                  </Button>
+                  <Button
+                    disabled={!explicitSeries.length}
+                    onClick={() =>
+                      setSeriesSelections((previous) => ({
+                        ...previous,
+                        [kind]: [],
+                      }))
+                    }
+                  >
+                    {label("clearSeries")}
+                  </Button>
+                </div>
+              </div>
+              <div className="chart-series-options">
+                {seriesOptions.map((column) => {
+                  const isSelected = explicitSeries.includes(column.name);
+                  const name = column.label || column.name;
+                  return (
+                    <div key={column.name} className="chart-series-option">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={
+                            !isSelected &&
+                            explicitSeries.length >= multiSeriesLimit
+                          }
+                          onChange={(event) =>
+                            setSeriesSelections((previous) => ({
+                              ...previous,
+                              [kind]: event.target.checked
+                                ? [...explicitSeries, column.name]
+                                : explicitSeries.filter(
+                                    (value) => value !== column.name,
+                                  ),
+                            }))
+                          }
+                        />
+                        {name}
+                      </label>
+                      {column.unit ? (
+                        <span>{column.unit}</span>
+                      ) : (
+                        isSelected &&
+                        explicitSeries.length > 1 && (
+                          <input
+                            type="text"
+                            aria-label={`${label("unit")} · ${name}`}
+                            maxLength={24}
+                            value={seriesUnits[column.name] ?? ""}
+                            placeholder={label("unit")}
+                            onChange={(event) =>
+                              setSeriesUnits((previous) => ({
+                                ...previous,
+                                [column.name]: event.target.value,
+                              }))
+                            }
+                          />
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+          {kind === "histogram" && (
+            <Field label={label("bins")}>
+              <input
+                type="number"
+                min={2}
+                max={40}
+                step={1}
+                value={binsInput}
+                placeholder={label("auto")}
+                aria-invalid={invalidBins}
+                onChange={(event) => setBinsInput(event.target.value)}
+              />
+            </Field>
+          )}
+        </fieldset>
+        {kind === "funnel" && !requiresMapping && (
+          <div className="chart-cohort">
+            <label>
+              <input
+                type="checkbox"
+                checked={!needsCohort}
+                onChange={(event) =>
+                  setVerifiedCohort(
+                    event.target.checked ? cohortKey : undefined,
+                  )
+                }
+              />
+              {label("cohort")}
+            </label>
+            <p>{label("cohortHelp")}</p>
+          </div>
+        )}
+        {wide &&
+          explicitSeries.length > 1 &&
+          !missingUnits &&
+          !explicitSeries.some((name) =>
+            Boolean(
+              seriesUnits[name]?.trim() ||
+              seriesOptions.find((column) => column.name === name)?.unit,
+            ),
+          ) && <p className="chart-unit-note">{label("untyped")}</p>}
+        {requiresMapping ? (
+          <Notice tone="warning">
+            {missingUnits
+              ? translate(
+                  "Khai báo đơn vị cho mọi chuỗi trước khi ghép với các chuỗi đã có đơn vị.",
+                )
+              : label(
+                  invalidBins
+                    ? "badBins"
+                    : duplicate
+                      ? "distinct"
+                      : seriesMissing
+                        ? "selectSeries"
+                        : "missing",
+                )}
+          </Notice>
+        ) : (
+          !needsCohort && (
+            <div className="chart-workbench-plot">
+              <MappedChart
+                result={result}
+                kind={kind}
+                fields={activeFields}
+                wideMeasures={wide ? explicitSeries : undefined}
+                units={wide ? seriesUnits : undefined}
+                bins={bins}
+                language={language}
+                errors={{
+                  groups: label("groups"),
+                  twoMeasures: label("twoMeasures"),
+                }}
+                translate={translate}
+              />
+            </div>
+          )
+        )}
+        <details
+          className="chart-workbench-data"
+          onToggle={(event) => setOpenData(event.currentTarget.open)}
+        >
+          <summary>
+            {label("inspect")}
+            <span className="chart-source-count">
+              {result.rows.length.toLocaleString(navigator.language)}{" "}
+              {label("rows")}
+            </span>
+            {(result.truncated ||
+              result.rows.length < result.returnedRowCount) && (
+              <span className="chart-plot-limit">{label("limited")}</span>
+            )}
+          </summary>
+          {openData && <SnapshotTable result={result} />}
+        </details>
+      </section>
     </div>
   );
 }

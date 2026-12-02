@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { RuntimeChart } from "./RuntimeChart";
 import { KpiTooltip } from "./KpiTooltip";
@@ -685,6 +686,7 @@ export function Visualization({
   columnLayout = false,
   hideModes = false,
   sameMeasure = false,
+  headerAction,
 }: {
   spec: unknown;
   result: QueryResult;
@@ -696,6 +698,7 @@ export function Visualization({
   columnLayout?: boolean;
   hideModes?: boolean;
   sameMeasure?: boolean;
+  headerAction?: ReactNode;
 }) {
   const copy = useChartCopy();
   const numberLocale = navigator.language || "vi-VN";
@@ -928,9 +931,12 @@ export function Visualization({
               )}
             </div>
           </div>
-          {selectedUnit && spec.type !== "table" && (
-            <span className="bi-chart-unit">{selectedUnit}</span>
-          )}
+          <div className="bi-chart-header-actions">
+            {selectedUnit && spec.type !== "table" && (
+              <span className="bi-chart-unit">{selectedUnit}</span>
+            )}
+            {headerAction}
+          </div>
         </header>
       )}
       {!hideModes &&
