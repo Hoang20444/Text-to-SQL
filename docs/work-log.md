@@ -134,3 +134,12 @@ Commit `feat(visualization): render 22 analytical charts with native libraries`.
 - Biểu đồ đường, cột và cột nhóm hỗ trợ 24 chuỗi và tối đa ba trục theo đơn vị. Dữ liệu dạng dài pivot không cộng lần hai. Giữ khoảng trống và các giá trị gốc, cho bật/tắt chuỗi qua chú giải.
 - Báo cáo giữ kế hoạch nhiều SQL, hiển thị tiêu đề theo kỳ thực đã chọn và cho mở từng câu đã chạy.
 - PASS build và 225 test frontend. PASS 47 test Java nhóm liên quan. Browser QA 70 ca, dữ liệu báo cáo live 37,62 USD và 7 hóa đơn, bốn SQL. Đã kiểm bố cục 1440 px và 390 px, catalog VI/EN và chuyển ngôn ngữ trên báo cáo. Chưa có thẩm định bản dịch độc lập.
+
+## 2026-12-02 15:59 UTC+07 · QA và tài liệu · module/analytics-report-and-charts
+
+Commit `test(visualization): record SQL, browser and Ollama evidence`.
+
+- Lưu 22 ảnh từ SQL thật, 22 ảnh đối chứng độc lập và bốn ca nhiều chuỗi. Các bộ đầu vào lỗi có kết quả kiểm định trong `qa-run.json`. Cập nhật hướng dẫn chạy và kiểm toán từng renderer.
+- PASS 70 ca Chrome với bộ renderer thật trong app, có 48 ca dương tính kiểm giao diện 390 px. PASS tải SVG biểu đồ, PNG KPI, chú giải thu gọn, tooltip và đối chiếu từng chuỗi theo đơn vị.
+- Ghi riêng luồng live SQL Server, báo cáo nhiều SQL và Pareto với Ollama 4B. Ca OHLC dùng dữ liệu AAPL lịch sử từ nguồn Plotly có ref và SHA; ca 24 chuỗi cảm biến dùng fixture có đánh dấu.
+- Kết quả Ollama local chưa đạt 22/22. Lần chạy 4B toàn bộ có 11 snapshot, 10 đúng khi rà SQL. 9B hết ngân sách ở cả bảy câu đã đo. Giữ kết quả lỗi trong hồ sơ.
