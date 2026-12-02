@@ -28,6 +28,12 @@ public class TransformationPipelineController {
     return service.list(parameters);
   }
 
+  @GetMapping("/targets")
+  @PreAuthorize("hasRole('ADMIN')")
+  Object targets(@RequestParam String warehouseId) {
+    return service.targetNamespaces(warehouseId);
+  }
+
   @PostMapping
   @PreAuthorize("hasRole('ADMIN')")
   Object create(@RequestBody Map<String, Object> body) {

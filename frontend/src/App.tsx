@@ -61,6 +61,16 @@ const SqlImport = lazy(() =>
     default: module.SqlImportPage,
   })),
 );
+const Pipelines = lazy(() =>
+  import("./pages/PipelinesPage").then((module) => ({
+    default: module.PipelinesPage,
+  })),
+);
+const Quality = lazy(() =>
+  import("./pages/QualityPage").then((module) => ({
+    default: module.QualityPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -84,6 +94,8 @@ export function AppRoutes() {
           <Route path="warehouses" element={<Warehouses />} />
           <Route path="knowledge" element={<Knowledge />} />
           <Route path="semantic" element={<SemanticWorkbench />} />
+          <Route path="pipelines" element={<Pipelines />} />
+          <Route path="quality" element={<Quality />} />
           <Route path="settings" element={<Settings />} />
           <Route
             path="auth/silent-callback"

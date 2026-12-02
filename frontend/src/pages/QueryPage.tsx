@@ -13,12 +13,15 @@ import {
   MessageCircle,
   Send,
   ShieldCheck,
+  Square,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { useAuth } from "../app/auth";
 import { useLocale, useWarehouse } from "../app/providers";
 import { catalogApi } from "../api/catalogApi";
+import { ApiError } from "../api/client";
+import { useSprintSixCopy } from "../lib/sprintSixCopy";
 import { queryApi } from "../api/queryApi";
 import { modelProviderApi } from "../api/modelProviderApi";
 import {
@@ -45,6 +48,7 @@ import {
   Resource,
 } from "../components/ui";
 export function QueryPage() {
+  const copy = useSprintSixCopy();
   const c = useWarehouse(),
     auth = useAuth(),
     navigate = useNavigate(),
@@ -63,7 +67,10 @@ export function QueryPage() {
     [page, setPage] = useState(1),
     [category, setCategory] = useState(""),
     [validation, setValidation] = useState(""),
-    [guide, setGuide] = useState(false);
+    [guide, setGuide] = useState(false),
+    [startedAt, setStartedAt] = useState<number | null>(null),
+    [elapsed, setElapsed] = useState(0),
+    [cancelled, setCancelled] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null),
     controller = useRef<AbortController | null>(null),
     contextKey = `${c.warehouseId}/${c.datasetId}`,
@@ -120,27 +127,36 @@ export function QueryPage() {
     mode === "DETERMINISTIC" ||
     (mode === "AUTO" ? Boolean(automaticProvider) : Boolean(selectedProvider));
   const mutation = useMutation({
-    mutationFn: async () => {
-      const body = QueryRequestSchema.parse({
-        warehouseId: c.warehouseId,
-        datasetId: c.datasetId,
-        question,
-        ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
-        mode,
-        ...(mode === "API" && providerId ? { providerId } : {}),
-      });
-      controller.current = new AbortController();
-      return queryApi.run(body, controller.current.signal);
-    },
-    onSuccess: (q) => {
-      if (lastContext.current === `${q.warehouseId}/${q.datasetId}`)
+    mutationFn: ({
+      body,
+      request,
+    }: {
+      body: ReturnType<typeof QueryRequestSchema.parse>;
+      request: AbortController;
+    }) => queryApi.run(body, request.signal),
+    onSuccess: (q, { request }) => {
+      if (
+        !request.signal.aborted &&
+        controller.current === request &&
+        lastContext.current === `${q.warehouseId}/${q.datasetId}`
+      ) {
         navigate(`/query/${encodeURIComponent(q.queryId)}/overview`);
+      }
+    },
+    onSettled: (_result, _error, { request }) => {
+      if (controller.current === request) {
+        controller.current = null;
+        setStartedAt(null);
+      }
     },
   });
   useEffect(() => {
     if (lastContext.current !== contextKey) {
       controller.current?.abort();
+      controller.current = null;
       mutation.reset();
+      setStartedAt(null);
+      setCancelled(false);
       setQuestion("");
       setPage(1);
       setSearch("");
@@ -150,11 +166,20 @@ export function QueryPage() {
     }
   }, [contextKey]);
   useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (startedAt === null) return;
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((performance.now() - startedAt) / 1000));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
   const submit = () => {
+    if (controller.current || (parentQueryId && !parentMatchesDataset)) return;
     const valid = QueryRequestSchema.safeParse({
       warehouseId: c.warehouseId,
       datasetId: c.datasetId,
       question,
+      ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
       ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
       mode,
       ...(mode === "API" && providerId ? { providerId } : {}),
@@ -166,8 +191,23 @@ export function QueryPage() {
       return;
     }
     setValidation("");
-    mutation.mutate();
+    setCancelled(false);
+    setElapsed(0);
+    setStartedAt(performance.now());
+    const request = new AbortController();
+    controller.current = request;
+    mutation.mutate({ body: valid.data, request });
   };
+  const cancel = () => {
+    controller.current?.abort();
+    controller.current = null;
+    mutation.reset();
+    setStartedAt(null);
+    setCancelled(true);
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const busy =
+    mutation.error instanceof ApiError && mutation.error.code === "QUERY_BUSY";
   const allowed =
     c.enabled &&
     c.warehouse?.status === "ACTIVE" &&
@@ -349,8 +389,14 @@ export function QueryPage() {
                   ) : (
                     <Send size={19} />
                   )}{" "}
-                  {mutation.isPending ? "Đang xử lý…" : "Gửi"}
+                  {copy(mutation.isPending ? "Đang xử lý…" : "Gửi")}
                 </Button>
+                {mutation.isPending && (
+                  <Button onClick={cancel}>
+                    <Square size={16} />
+                    {copy("Dừng chờ")}
+                  </Button>
+                )}
               </div>
               <p className="mode-explanation">
                 {mode === "DETERMINISTIC"
@@ -370,7 +416,33 @@ export function QueryPage() {
                 />
               )}
               {validation && <Notice tone="error">{validation}</Notice>}
-              {mutation.error && <ErrorState error={mutation.error} />}
+              {mutation.isPending && (
+                <p className="muted">
+                  {copy("Thời gian chờ")} ·{" "}
+                  {elapsed.toLocaleString(navigator.language)} s
+                </p>
+              )}
+              {cancelled && (
+                <Notice>
+                  {copy(
+                    "Đã hủy chờ phản hồi. Nếu máy chủ đã bắt đầu truy vấn, kết quả có thể xuất hiện trong lịch sử.",
+                  )}
+                </Notice>
+              )}
+              {busy ? (
+                <Notice tone="warning">
+                  <span>
+                    {copy(
+                      "Hệ thống đang bận. Hãy thử lại sau vài giây. Câu hỏi hiện tại vẫn được giữ.",
+                    )}
+                  </span>
+                  <Button onClick={submit} disabled={!allowed}>
+                    {copy("Thử lại truy vấn")}
+                  </Button>
+                </Notice>
+              ) : (
+                mutation.error && <ErrorState error={mutation.error} />
+              )}
             </form>
             {!allowed && (
               <Notice tone="warning">

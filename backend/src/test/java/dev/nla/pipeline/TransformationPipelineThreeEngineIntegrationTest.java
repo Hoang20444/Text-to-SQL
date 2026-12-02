@@ -294,6 +294,18 @@ class TransformationPipelineThreeEngineIntegrationTest {
     register(engine);
     String target = "revenue_" + engine.toLowerCase();
 
+    var namespaces =
+        json(
+            as(
+                    TestJwt.admin(),
+                    get("/api/v1/pipelines/targets").param("warehouseId", "wh-tf"),
+                    null)
+                .andExpect(status().isOk()));
+    assertThat(((List<?>) namespaces.get("namespaces")).stream().map(Object::toString).toList())
+        .contains("nla_out");
+    as(TestJwt.analyst(), get("/api/v1/pipelines/targets").param("warehouseId", "wh-tf"), null)
+        .andExpect(status().isForbidden());
+
     var previewed =
         as(TestJwt.admin(), post("/api/v1/pipelines/preview"), pipeline(target))
             .andReturn()
@@ -331,6 +343,10 @@ class TransformationPipelineThreeEngineIntegrationTest {
     assertThat(Json.objects(run.get("stages")))
         .extracting(s -> s.get("name") + ":" + s.get("status"))
         .containsExactly("RAW:SUCCESS", "STAGING:SUCCESS", "WAREHOUSE:SUCCESS", "MART:SUCCESS");
+    for (var stage : Json.objects(run.get("stages"))) {
+      assertThat(java.time.Instant.parse(Json.str(stage, "completedAt")))
+          .isAfterOrEqualTo(java.time.Instant.parse(Json.str(stage, "startedAt")));
+    }
     assertThat(Json.str(run, "datasetId")).as(engine).isNotBlank();
 
     try (Connection c = admin(engine);
