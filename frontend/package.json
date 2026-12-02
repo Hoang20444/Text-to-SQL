@@ -18,8 +18,11 @@
   "dependencies": {
     "@fontsource/be-vietnam-pro": "5.3.0",
     "@tanstack/react-query": "5.104.4",
+    "echarts": "6.1.0",
+    "html-to-image": "1.11.13",
     "lucide-react": "1.59.0",
     "oidc-client-ts": "3.5.0",
+    "plotly.js-finance-dist-min": "4.3.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.4",

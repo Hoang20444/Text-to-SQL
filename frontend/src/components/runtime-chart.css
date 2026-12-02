@@ -1,0 +1,32 @@
+.runtime-chart {
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  color: #1b2c42;
+  background: #fff;
+}
+
+.runtime-chart-surface {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.runtime-chart-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 0 2px;
+}
+
+.runtime-chart-actions .button {
+  min-height: 33px;
+  font-size: 12px;
+  padding: 5px 9px;
+  box-shadow: none;
+  border-radius: 6px;
+}
+
+.runtime-chart-loading {
+  margin: 0;
+  color: #4e6077;
+}

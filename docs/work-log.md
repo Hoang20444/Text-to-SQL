@@ -125,3 +125,12 @@ Commit `fix(ai): preserve query requirements and negotiate Ollama output`.
 - Kiểm AST đối với các yêu cầu nhận dạng được về kỳ ngày, danh sách lọc, mức dữ liệu mỗi dòng và kiểu ngày đầu ra. Cho sửa ứng viên có giới hạn, giữ nguyên gate kiểm SQL của Java.
 - Ollama local báo đúng HTTP 501 và không hỗ trợ structured output thì thử lại một lần với cùng prompt và phân tích JSON như cũ.
 - PASS 530 test Python và 47 test Java liên quan đến truy vấn, biểu đồ, báo cáo. Chạy thật Ollama trên Chinook để ghi cả snapshot, từ chối và timeout. `qwen3.5:9b` vẫn hết ngân sách ở bảy ca và chưa được chọn làm mặc định.
+
+## 2026-12-02 15:58 UTC+07 · FE và BE · module/analytics-report-and-charts
+
+Commit `feat(visualization): render 22 analytical charts with native libraries`.
+
+- Dùng Apache ECharts, Plotly Histogram và Waterfall, HTML cho KPI. Tách bước kiểm cột, phân phối, xếp hạng và cấu hình renderer. Thêm tooltip, chi tiết số liệu, xuất ảnh, phản hồi gán cột và giới hạn dữ liệu.
+- Biểu đồ đường, cột và cột nhóm hỗ trợ 24 chuỗi và tối đa ba trục theo đơn vị. Dữ liệu dạng dài pivot không cộng lần hai. Giữ khoảng trống và các giá trị gốc, cho bật/tắt chuỗi qua chú giải.
+- Báo cáo giữ kế hoạch nhiều SQL, hiển thị tiêu đề theo kỳ thực đã chọn và cho mở từng câu đã chạy.
+- PASS build và 225 test frontend. PASS 47 test Java nhóm liên quan. Browser QA 70 ca, dữ liệu báo cáo live 37,62 USD và 7 hóa đơn, bốn SQL. Đã kiểm bố cục 1440 px và 390 px, catalog VI/EN và chuyển ngôn ngữ trên báo cáo. Chưa có thẩm định bản dịch độc lập.

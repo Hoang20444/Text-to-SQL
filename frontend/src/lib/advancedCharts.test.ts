@@ -56,6 +56,61 @@ const config = (
 });
 
 describe("Advanced chart transforms", () => {
+  it("rejects invalid volume without mixing volume with the OHLC price unit", () => {
+    const fields = ["open", "high", "low", "close"];
+    const volume: Column = { ...value, name: "volume", unit: "shares" };
+    const result = snapshot(
+      [day, volume, ...fields.map((name) => ({ ...value, name }))],
+      [{ day: "2025-01-01", open: 10, high: 14, low: 8, close: 12, volume: 0 }],
+    );
+    const candlestick = {
+      ...config("candlestick", day.name),
+      measures: fields,
+      volume: volume.name,
+    };
+    expect(prepareAdvancedChart(result, candlestick)).toMatchObject({
+      ok: true,
+      data: {
+        unit: "USD",
+        volumeColumn: { unit: "shares" },
+        points: [{ volume: { value: 0, original: 0 } }],
+      },
+    });
+    expect(
+      prepareAdvancedChart(result, { ...candlestick, volume: "close" }),
+    ).toEqual({
+      ok: false,
+      reason: "invalid-volume",
+    });
+    result.rows[0].volume = -1;
+    expect(prepareAdvancedChart(result, candlestick)).toEqual({
+      ok: false,
+      reason: "invalid-volume",
+    });
+  });
+
+  it("accepts actual four-digit years for bump and rejects numeric labels that are not years", () => {
+    const year: Column = { ...order, name: "year" };
+    const result = snapshot(
+      [year, stage, value],
+      [
+        { year: 2024, stage: "A", value: 1 },
+        { year: 2024, stage: "B", value: 2 },
+        { year: 2025, stage: "A", value: 4 },
+        { year: 2025, stage: "B", value: 1 },
+      ],
+    );
+    const bump = { ...config("bump", year.name), series: stage.name };
+    expect(prepareAdvancedChart(result, bump)).toMatchObject({
+      ok: true,
+      data: { periods: [Date.UTC(2024, 0, 1), Date.UTC(2025, 0, 1)] },
+    });
+    result.rows[0].year = 123;
+    expect(prepareAdvancedChart(result, bump)).toEqual({
+      ok: false,
+      reason: "invalid-time",
+    });
+  });
   it("orders waterfall movements with exact running totals and row provenance", () => {
     const result = snapshot(
       [stage, order, value],
@@ -287,10 +342,179 @@ describe("Advanced chart transforms", () => {
         ],
       },
     });
-    result.rows[0].day = "2022-12-31";
+    result.rows[0].day = "2014-12-31";
     expect(prepareAdvancedChart(result, calendar)).toEqual({
       ok: false,
       reason: "calendar-span",
     });
+  });
+});
+
+describe("Advanced warehouse values and precomputed ranks", () => {
+  it("raises an incompatibility for a noninteger funnel population", () => {
+    const result = snapshot(
+      [stage, order, value],
+      [
+        { stage: "Signed up", position: 1, value: 10 },
+        { stage: "Confirmed", position: 2, value: "9.999999999999999999" },
+      ],
+    );
+    expect(
+      prepareAdvancedChart(result, { ...config("funnel"), order: order.name }),
+    ).toEqual({ ok: false, reason: "invalid-funnel" });
+  });
+
+  it("retains typed waterfall checkpoints and detects a contradictory warehouse total", () => {
+    const movement = { ...stage, name: "movement" };
+    const result = snapshot(
+      [stage, order, value, movement],
+      [
+        { stage: "Start", position: 1, value: 100, movement: "absolute" },
+        { stage: "Return", position: 2, value: " -.50 ", movement: "relative" },
+        { stage: "Close", position: 3, value: "99.50", movement: "total" },
+      ],
+    );
+    const waterfall = {
+      ...config("waterfall"),
+      order: order.name,
+      waterfallMeasure: movement.name,
+    };
+    expect(prepareAdvancedChart(result, waterfall)).toMatchObject({
+      ok: true,
+      data: {
+        points: [
+          { values: [0, 100], waterfallMeasure: "absolute" },
+          { values: [100, 99.5], waterfallMeasure: "relative" },
+          { values: [0, 99.5], waterfallMeasure: "total" },
+        ],
+      },
+    });
+    result.rows[2].value = "100.50";
+    expect(prepareAdvancedChart(result, waterfall)).toEqual({
+      ok: false,
+      reason: "invalid-waterfall",
+    });
+    result.rows[2].value = "invalid";
+    expect(prepareAdvancedChart(result, waterfall)).toEqual({
+      ok: false,
+      reason: "invalid-number",
+    });
+  });
+
+  it("accepts consistent dense ranks and rejects rank conventions mixed across periods", () => {
+    const rank = { ...order, name: "given_rank" };
+    const result = snapshot(
+      [day, stage, value, rank],
+      [
+        { day: "2025-01-01", stage: "A", value: 20, given_rank: 1 },
+        { day: "2025-01-01", stage: "B", value: 20, given_rank: "1.00" },
+        { day: "2025-01-01", stage: "C", value: 10, given_rank: 2 },
+        { day: "2025-02-01", stage: "A", value: 9, given_rank: 2 },
+        { day: "2025-02-01", stage: "B", value: 11, given_rank: 1 },
+        { day: "2025-02-01", stage: "C", value: 11, given_rank: 1 },
+      ],
+    );
+    const bump = {
+      ...config("bump", day.name),
+      series: stage.name,
+      rank: rank.name,
+    };
+    const prepared = prepareAdvancedChart(result, bump);
+    expect(
+      prepared.ok &&
+        prepared.data.points.map(({ series, values, original }) => [
+          series,
+          values[0],
+          original[0],
+        ]),
+    ).toEqual([
+      ["A", 1, 20],
+      ["B", 1, 20],
+      ["C", 2, 10],
+      ["B", 1, 11],
+      ["C", 1, 11],
+      ["A", 2, 9],
+    ]);
+    result.rows[5].given_rank = 3;
+    result.rows[3].given_rank = 3;
+    expect(prepareAdvancedChart(result, bump)).toEqual({
+      ok: false,
+      reason: "invalid-rank",
+    });
+  });
+
+  it("keeps observations on leap day while rejecting an impossible calendar date", () => {
+    const calendar = config("calendar", day.name);
+    const result = snapshot(
+      [day, value],
+      [
+        { day: "2024-02-29", value: 5 },
+        { day: "2024-03-01", value: -3 },
+        { day: "2024-03-03", value: 0 },
+      ],
+    );
+    expect(prepareAdvancedChart(result, calendar)).toMatchObject({
+      ok: true,
+      data: {
+        points: [
+          { time: Date.UTC(2024, 1, 29), values: [5] },
+          { time: Date.UTC(2024, 2, 1), values: [-3] },
+          { time: Date.UTC(2024, 2, 3), values: [0] },
+        ],
+      },
+    });
+    result.rows[0].day = "2023-02-29";
+    expect(prepareAdvancedChart(result, calendar)).toEqual({
+      ok: false,
+      reason: "invalid-time",
+    });
+  });
+});
+
+it("validates precomputed box quartiles, units, and both whiskers within the Tukey fences", () => {
+  const fields = [
+    "whisker_low",
+    "first_quartile",
+    "median",
+    "third_quartile",
+    "whisker_high",
+  ] as const;
+  const result = snapshot(
+    [stage, ...fields.map((name) => ({ ...value, name }))],
+    [
+      {
+        stage: "A",
+        whisker_low: "-0.20",
+        first_quartile: "0.10",
+        median: "0.20",
+        third_quartile: "0.30",
+        whisker_high: "0.60",
+      },
+    ],
+  );
+  const box = { ...config("box"), boxSummary: fields };
+  expect(prepareAdvancedChart(result, box)).toMatchObject({
+    ok: true,
+    data: {
+      boxPrecomputed: true,
+      points: [{ values: [-0.2, 0.1, 0.2, 0.3, 0.6] }],
+    },
+  });
+  result.rows[0].whisker_high = "0.6000000000000000001";
+  expect(prepareAdvancedChart(result, box)).toEqual({
+    ok: false,
+    reason: "invalid-box",
+  });
+  result.rows[0].whisker_high = "0.60";
+  result.rows[0].first_quartile = "0.21";
+  expect(prepareAdvancedChart(result, box)).toEqual({
+    ok: false,
+    reason: "invalid-box",
+  });
+  result.rows[0].first_quartile = "0.10";
+  result.columns[1].unit = "VND";
+  expect(prepareAdvancedChart(result, box)).toEqual({
+    ok: false,
+    reason: "missing-columns",
   });
 });

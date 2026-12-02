@@ -114,6 +114,7 @@ const copy = {
     "The report uses the selected metrics, dimensions, and period. Put any extra conditions from the question in the business definition.",
   ],
   queryCount: ["Truy vấn", "Queries"],
+  reportPeriodTitle: ["Báo cáo", "Report"],
   reportMetadata: ["Phạm vi báo cáo", "Report scope"],
   method: ["Cách xác định", "How this was calculated"],
   versionChanged: [

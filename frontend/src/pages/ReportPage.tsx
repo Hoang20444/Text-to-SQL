@@ -606,6 +606,11 @@ function ReportHeader({ report }: { report: MonthlyReport }) {
     timeZone: "UTC",
   });
   const firstDay = new Date(report.period.startInclusive);
+  const month = new Intl.DateTimeFormat(navigator.language, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(firstDay);
   // The visible range includes the last day of the month. The SQL uses the next day as an exclusive bound.
   const lastDay = new Date(Date.parse(report.period.endExclusive) - 86_400_000);
   return (
@@ -615,7 +620,9 @@ function ReportHeader({ report }: { report: MonthlyReport }) {
       </Link>
       <div className="report-heading">
         <div>
-          <h1>{report.question}</h1>
+          <h1>
+            {copy("reportPeriodTitle")} · {month}
+          </h1>
           <ul className="report-meta" aria-label={copy("reportMetadata")}>
             <li>
               <Database size={15} aria-hidden="true" />{" "}

@@ -1,10 +1,32 @@
 import type { Column, QueryResult } from "../api/schema";
 
 export type ChartField =
-  "x" | "group" | "value" | "second" | "third" | "fourth" | "order";
+  | "x"
+  | "group"
+  | "value"
+  | "second"
+  | "third"
+  | "fourth"
+  | "order"
+  | "label"
+  | "volume"
+  | "rank"
+  | "lower"
+  | "quartileOne"
+  | "quartileThree"
+  | "upper"
+  | "movement";
+export const multiSeriesLimit = 24;
+export const multiUnitLimit = 3;
+export const multiAxisKinds = ["line", "column", "grouped-bar"] as const;
+export type MultiAxisKind = (typeof multiAxisKinds)[number];
+export function supportsMultiAxis(kind: string): kind is MultiAxisKind {
+  return multiAxisKinds.includes(kind as MultiAxisKind);
+}
+
 export type FieldMapping = Partial<Record<ChartField, string>>;
 type Word = readonly [string, string];
-export type ColumnKind = "number" | "time" | "dimension";
+export type ColumnKind = "number" | "time" | "period" | "dimension";
 type Input = {
   field: ChartField;
   label: Word;
@@ -49,6 +71,15 @@ const amount = (field: ChartField, vi: string, en: string): Input => ({
 const optional = (input: Input): Input => ({ ...input, optional: true });
 const order = amount("order", "Thứ tự", "Stage order");
 const coordinate = amount("x", "Trục X", "X axis");
+const pointGroup = optional({
+  ...group,
+  label: ["Màu theo nhóm", "Color by group"],
+});
+const pointLabel = optional({
+  field: "label",
+  label: ["Nhãn điểm", "Point label"],
+  columns: "dimension",
+});
 const extraMeasure = amount("second", "Chỉ số thứ hai", "Second measure");
 const additionalMeasures = [
   optional(extraMeasure),
@@ -65,7 +96,7 @@ export const chartCatalogue = {
   line: {
     title: ["Đường", "Line chart"],
     level: 1,
-    inputs: [time, measure, ...additionalMeasures],
+    inputs: [time, optional(group), measure],
   },
   pie: {
     title: ["Hình tròn", "Pie chart"],
@@ -80,7 +111,7 @@ export const chartCatalogue = {
   area: {
     title: ["Diện tích", "Area chart"],
     level: 1,
-    inputs: [time, measure, ...additionalMeasures],
+    inputs: [time, optional(group), measure, ...additionalMeasures],
   },
   number: {
     title: ["Thẻ KPI", "KPI cards"],
@@ -90,7 +121,7 @@ export const chartCatalogue = {
   "grouped-bar": {
     title: ["Cột theo nhóm", "Grouped chart"],
     level: 2,
-    inputs: [dateOrLabel, optional(group), measure, ...additionalMeasures],
+    inputs: [dateOrLabel, optional(group), measure],
   },
   "stacked-bar": {
     title: ["Cột chồng", "Stacked columns"],
@@ -100,7 +131,12 @@ export const chartCatalogue = {
   scatter: {
     title: ["Phân tán", "Scatter plot"],
     level: 2,
-    inputs: [coordinate, amount("value", "Trục Y", "Y axis")],
+    inputs: [
+      coordinate,
+      amount("value", "Trục Y", "Y axis"),
+      pointGroup,
+      pointLabel,
+    ],
   },
   histogram: {
     title: ["Phân phối tần suất", "Histogram"],
@@ -123,6 +159,8 @@ export const chartCatalogue = {
       coordinate,
       amount("value", "Trục Y", "Y axis"),
       amount("second", "Kích thước", "Size"),
+      pointGroup,
+      pointLabel,
     ],
   },
   combo: {
@@ -132,6 +170,13 @@ export const chartCatalogue = {
       dateOrLabel,
       amount("value", "Giá trị cột", "Bar measure"),
       amount("second", "Giá trị đường", "Line measure"),
+      optional(
+        amount(
+          "third",
+          "Cột bổ sung cùng đơn vị",
+          "Additional bar in the same unit",
+        ),
+      ),
     ],
   },
   treemap: {
@@ -150,6 +195,11 @@ export const chartCatalogue = {
       category,
       amount("value", "Mức tăng hoặc giảm", "Signed change"),
       order,
+      optional({
+        ...category,
+        field: "movement",
+        label: ["Loại bước", "Step kind"],
+      }),
     ],
   },
   pareto: {
@@ -174,7 +224,16 @@ export const chartCatalogue = {
   bump: {
     title: ["Diễn biến thứ hạng", "Bump chart"],
     level: 3,
-    inputs: [time, group, measure],
+    inputs: [
+      {
+        ...time,
+        label: ["Ngày hoặc năm 4 chữ số", "Date or four-digit year"],
+        columns: "period",
+      },
+      group,
+      measure,
+      { ...amount("rank", "Hạng đã tính", "Precomputed rank"), optional: true },
+    ],
   },
   candlestick: {
     title: ["Nến OHLC", "OHLC candlesticks"],
@@ -185,6 +244,7 @@ export const chartCatalogue = {
       amount("second", "Cao nhất", "High"),
       amount("third", "Thấp nhất", "Low"),
       amount("fourth", "Đóng cửa", "Close"),
+      optional(amount("volume", "Khối lượng", "Volume")),
     ],
   },
   anomaly: {
@@ -206,6 +266,14 @@ export function isCatalogueKind(type: unknown): type is CatalogueKind {
 }
 export const measureSlots = ["value", "second", "third", "fourth"] as const;
 export function eligibleColumns(columns: Column[], kind: ColumnKind) {
+  if (kind === "period")
+    return columns.filter(
+      (column) =>
+        column.semanticRole === "TIME" ||
+        ["DATE", "TIMESTAMP", "INTEGER", "BIGINT", "STRING"].includes(
+          column.dataType,
+        ),
+    );
   if (kind === "time")
     return columns.filter(
       (column) =>
@@ -232,6 +300,7 @@ export function pivotCategory(
   x: string,
   group: string,
   value: string,
+  limit = multiSeriesLimit,
 ): { result: QueryResult; series: { column: string; label: string }[] } | null {
   const source = result.columns.find((column) => column.name === value);
   const dimension = result.columns.find((column) => column.name === x);
@@ -242,7 +311,7 @@ export function pivotCategory(
     if (row[x] == null || row[group] == null) return null;
     const label = String(row[group]);
     if (!levels.has(label)) {
-      if (levels.size === 6) return null;
+      if (levels.size >= limit) return null;
       levels.set(label, { column: `__chart_value_${levels.size}`, label });
     }
     const measure = levels.get(label)!;
@@ -266,7 +335,6 @@ export function pivotCategory(
           ...source,
           name: column,
           label,
-          unit: source.unit || source.name,
         })),
       ],
     },

@@ -100,6 +100,32 @@ class ChartSpecsTest {
   }
 
   @Test
+  void preservesMultiAxisRecommendationsAndGroupedTimeline() {
+    var result =
+        Json.obj(
+            "columns",
+            List.of(
+                col("day", "DATE"),
+                col("channel", "STRING"),
+                Json.obj("name", "value", "dataType", "DECIMAL", "unit", "USD"),
+                Json.obj("name", "orders", "dataType", "INTEGER", "unit", "count")),
+            "rows",
+            List.of(
+                Json.obj("day", "2025-01-01", "channel", "Store", "value", "12.00", "orders", 2)));
+    for (var kind : List.of("line", "column", "grouped-bar")) {
+      assertThat(ChartSpecs.decide(rec(kind, "day", "value", "orders"), result))
+          .containsEntry("type", kind);
+    }
+    assertThat(ChartSpecs.decide(rec("stacked-bar", "day", "value", "orders"), result))
+        .containsEntry("type", "table");
+    var longSeries = rec("line", "day", "value");
+    longSeries.put("group", "channel");
+    assertThat(ChartSpecs.decide(longSeries, result))
+        .containsEntry("type", "line")
+        .containsEntry("group", "channel");
+  }
+
+  @Test
   void rejectsUnknownTypesAndMissingRecommendations() {
     var chart = ChartSpecs.decide(rec("scatter", "country", "revenue"), byCountry());
     assertThat(chart.get("type")).isEqualTo("table");

@@ -385,3 +385,36 @@
   gap: 12px;
   min-width: 0;
 }
+
+.bi-chart-axis-caption {
+  text-align: center;
+  margin-top: -9px;
+  color: var(--chart-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.bi-chart-share-value {
+  padding-top: 4px;
+  color: #203858;
+  font-weight: 680;
+  border-top: 1px solid #dce6ef;
+}
+
+.bi-chart .bi-chart-kpi {
+  background: #fff;
+  border-radius: 8px;
+  border-top: 3px solid #2469ce;
+}
+
+.bi-chart .bi-chart-kpi:nth-child(3n + 2) {
+  border-top-color: #007e74;
+}
+
+.bi-chart .bi-chart-kpi:nth-child(3n + 3) {
+  border-top-color: #d67b18;
+}
+
+.bi-chart .bi-chart-kpi strong {
+  letter-spacing: -0.035em;
+}

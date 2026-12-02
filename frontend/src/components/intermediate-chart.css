@@ -33,64 +33,6 @@
   background: #f5f9ff;
 }
 
-.intermediate-chart-scroll {
-  min-width: 0;
-  overflow-x: auto;
-  margin: 0.55rem 0 0.75rem;
-  background: #fcfdff;
-  border: 1px solid #dfe9f7;
-  border-radius: 0.75rem;
-}
-
-.intermediate-chart-scroll svg {
-  display: block;
-  max-width: none;
-  font-family: inherit;
-}
-
-.intermediate-axis {
-  color: #3f587b;
-}
-
-.intermediate-axis text {
-  font-size: 10px;
-  fill: currentColor;
-}
-
-.intermediate-axis line {
-  stroke: #e2ebf6;
-}
-
-.intermediate-mark {
-  cursor: pointer;
-}
-
-.intermediate-point {
-  fill-opacity: 0.58;
-  stroke: #0d51b9;
-  stroke-width: 0.7;
-}
-
-.intermediate-mark[data-selected="true"] .intermediate-data-mark,
-.intermediate-mark:hover .intermediate-data-mark {
-  stroke: #102a55;
-  stroke-width: 2;
-}
-
-.intermediate-treemap-label {
-  fill: white;
-  font-size: 10px;
-  pointer-events: none;
-}
-
-.intermediate-treemap-group {
-  font-weight: 700;
-  paint-order: stroke;
-  stroke: #14294e;
-  stroke-width: 3;
-  stroke-linejoin: round;
-}
-
 .intermediate-chart-legend {
   display: flex;
   flex-wrap: wrap;
@@ -114,9 +56,27 @@
   background: #1764d8;
 }
 
-.intermediate-chart-legend li:nth-child(2) span {
-  height: 0.24rem;
-  background: #007f75;
+.intermediate-chart-title,
+.intermediate-size-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem 0.9rem;
+}
+
+.intermediate-chart-title label,
+.intermediate-size-legend strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #435c7d;
+  font-size: 0.8rem;
+}
+
+.intermediate-chart-title input {
+  margin: 0;
+  accent-color: #1764d8;
 }
 
 .intermediate-chart-details {
@@ -163,4 +123,11 @@
 .intermediate-chart-navigation button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.intermediate-chart-legend .intermediate-size-dot {
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #215db3;
+  background: #d4e4f9;
 }

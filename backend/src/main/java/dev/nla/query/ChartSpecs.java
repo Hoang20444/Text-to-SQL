@@ -53,10 +53,13 @@ final class ChartSpecs {
   private static final Set<String> TIME_X = Set.of("bump", "candlestick", "anomaly", "calendar");
   private static final Set<String> OPTIONAL_X = Set.of("number", "histogram", "box");
   private static final Set<String> REQUIRED_GROUP = Set.of("heatmap", "bump");
-  private static final Set<String> OPTIONAL_GROUP = Set.of("treemap", "grouped-bar", "stacked-bar");
+  private static final Set<String> OPTIONAL_GROUP =
+      Set.of("treemap", "grouped-bar", "stacked-bar", "line", "area");
   private static final Set<String> REQUIRED_ORDER = Set.of("waterfall", "funnel");
-  private static final Set<String> SHARED_AXIS =
-      Set.of("grouped-bar", "stacked-bar", "line", "area", "candlestick");
+  private static final Set<String> SHARED_AXIS = Set.of("stacked-bar", "area", "candlestick");
+  private static final Set<String> MULTI_AXIS = Set.of("line", "column", "grouped-bar");
+  private static final int MAX_AXIS_UNITS = 3;
+  private static final int MAX_VISUAL_SERIES = 24;
   private static final int MAX_SERIES = 50;
   static final String DEFAULT_TITLE = "Kết quả truy vấn";
   static final int MAX_TITLE = 500;
@@ -191,6 +194,8 @@ final class ChartSpecs {
     if (SHARED_AXIS.contains(type) && units.size() > 1)
       return "Các cột chung trục số liệu cần cùng đơn vị.";
     int count = series.size();
+    if (MULTI_AXIS.contains(type) && (units.size() > MAX_AXIS_UNITS || count > MAX_VISUAL_SERIES))
+      return "Biểu đồ hỗ trợ tối đa 24 chuỗi và ba trục theo đơn vị.";
     return switch (type) {
       case "number" ->
           rows.size() == 1 && count <= 6 ? null : "Thẻ số liệu cần một dòng và tối đa sáu chỉ số.";
@@ -200,7 +205,8 @@ final class ChartSpecs {
               : count == 1 ? null : requiredSeries(type, 1, false);
       case "bubble", "combo" -> count == 2 ? null : requiredSeries(type, 2, false);
       case "candlestick" -> count == 4 ? null : requiredSeries(type, 4, false);
-      case "line", "area" -> null;
+      case "line", "area" -> group != null && count != 1 ? requiredSeries(type, 1, false) : null;
+      case "column" -> null;
       case "pie", "donut", "treemap", "pareto", "funnel" ->
           count == 1
               ? shareProblem(type, rows, Json.str(series.getFirst(), "column"))

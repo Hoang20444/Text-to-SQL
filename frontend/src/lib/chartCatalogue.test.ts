@@ -100,3 +100,37 @@ it("recognizes chart names in Vietnamese and English while leaving ordinary ques
   ).toBeUndefined();
   expect(requestedChartKind("Tổng mỗi tháng là bao nhiêu?")).toBeUndefined();
 });
+
+it("pivots 24 SQL groups with stable identity and retains missing cells as null", () => {
+  const rows = Array.from({ length: 24 }, (_, index) => ({
+    month: "2025-01-01",
+    category: "Group " + index,
+    revenue: String(index),
+  }));
+  const snapshot = {
+    ...result,
+    rows: [...rows, { month: "2025-02-01", category: "Group 0", revenue: "0" }],
+    returnedRowCount: 25,
+  };
+  const pivot = pivotCategory(snapshot, "month", "category", "revenue");
+  expect(pivot?.series).toHaveLength(24);
+  expect(pivot?.result.rows[1]).toMatchObject({
+    __chart_value_0: "0",
+    __chart_value_1: null,
+  });
+  expect(
+    pivotCategory(
+      {
+        ...snapshot,
+        rows: [
+          ...snapshot.rows,
+          { month: "2025-01-01", category: "Group 24", revenue: "1" },
+        ],
+        returnedRowCount: 26,
+      },
+      "month",
+      "category",
+      "revenue",
+    ),
+  ).toBeNull();
+});

@@ -16,8 +16,14 @@ export type AdvancedChartConfig = {
   dimension: string;
   measures: readonly string[];
   series?: string;
+  rank?: string;
   order?: string;
+  volume?: string;
+  boxSummary?: readonly [string, string, string, string, string];
+  waterfallMeasure?: string;
 };
+
+export type WaterfallMeasure = "relative" | "absolute" | "total";
 
 export type AdvancedChartFailure =
   | "missing-columns"
@@ -29,6 +35,10 @@ export type AdvancedChartFailure =
   | "duplicate-position"
   | "invalid-time"
   | "invalid-ohlc"
+  | "invalid-volume"
+  | "invalid-box"
+  | "invalid-rank"
+  | "invalid-waterfall"
   | "negative-values"
   | "zero-total"
   | "invalid-funnel"
@@ -47,9 +57,14 @@ export type AdvancedPoint = {
   flagged?: boolean;
   isTotal?: boolean;
   missing?: boolean;
+  volume?: { value: number; original: string | number };
+  observations?: number[];
+  waterfallMeasure?: WaterfallMeasure;
+  conversion?: number;
+  dropout?: { count: string; rate?: number };
 };
 
-type AdvancedChartData = {
+export type AdvancedChartData = {
   kind: AdvancedChartKind;
   points: AdvancedPoint[];
   columns: Column[];
@@ -57,6 +72,9 @@ type AdvancedChartData = {
   periods?: number[];
   groups?: string[];
   baseline?: number;
+  threshold?: number;
+  volumeColumn?: Column;
+  boxPrecomputed?: boolean;
 };
 
 export type PreparedAdvancedChart =
@@ -99,11 +117,14 @@ function measureValue(cell: Row[string] | undefined) {
   const value = Number(cell);
   if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER)
     return undefined;
-  const source = String(cell);
+  const source = String(cell).trim();
   if (source.length > 512) return undefined;
-  const parts = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(source);
+  const parts = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i.exec(
+    source,
+  );
   if (!parts) return undefined;
-  const [, sign, whole, fraction = "", exponent = "0"] = parts;
+  const [, sign, whole = "0", trailing, leading, exponent = "0"] = parts;
+  const fraction = trailing ?? leading ?? "";
   const scale = fraction.length - Number(exponent);
   if (!Number.isSafeInteger(scale) || Math.abs(scale) > 512) return undefined;
   const integer = BigInt(sign + whole + fraction);
@@ -119,7 +140,7 @@ function measureValue(cell: Row[string] | undefined) {
 }
 
 function category(cell: Row[string] | undefined) {
-  if (cell === null || cell === undefined) return undefined;
+  if (cell == null || typeof cell === "object") return undefined;
   const value = String(cell);
   return value.trim() ? value : undefined;
 }
@@ -129,6 +150,19 @@ function temporal(column: Column) {
     column.semanticRole === "TIME" ||
     ["DATE", "TIMESTAMP"].includes(column.dataType)
   );
+}
+
+export function canUseBumpPeriod(column: Column) {
+  return (
+    temporal(column) ||
+    ["INTEGER", "BIGINT", "STRING"].includes(column.dataType)
+  );
+}
+
+function periodCoordinate(value: Row[string] | undefined) {
+  const year = String(value);
+  if (/^\d{4}$/.test(year)) return parseChartTime(`${year}-01-01`);
+  return parseChartTime(value);
 }
 
 function duplicate<T>(items: T[]) {
@@ -173,9 +207,29 @@ function compareDecimal(left: Decimal, right: Decimal) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function isIntegral({ integer, scale }: Decimal) {
+  return integer % 10n ** BigInt(scale) === 0n;
+}
+
 function sumExactly(left: Decimal, right: Decimal): Decimal {
   const scale = Math.max(left.scale, right.scale);
   return { integer: align(left, scale) + align(right, scale), scale };
+}
+
+function validBoxSummary(values: Decimal[]) {
+  const scale = Math.max(...values.map((value) => value.scale));
+  const [lower, q1, median, q3, upper] = values.map((value) =>
+    align(value, scale),
+  );
+  // Multiply Tukey's fences by two to keep decimal comparisons exact.
+  return (
+    lower <= q1 &&
+    q1 <= median &&
+    median <= q3 &&
+    q3 <= upper &&
+    2n * lower >= 5n * q1 - 3n * q3 &&
+    2n * upper <= 5n * q3 - 3n * q1
+  );
 }
 
 function decimalLabel({ integer, scale }: Decimal) {
@@ -204,22 +258,42 @@ export function prepareAdvancedChart(
     result.columns.map((column) => [column.name, column]),
   );
   const dimension = columnsByName.get(config.dimension);
-  const columns = config.measures.map((name) => columnsByName.get(name));
-  const expected = config.kind === "candlestick" ? 4 : 1;
+  const summary = config.kind === "box" ? config.boxSummary : undefined;
+  const fields = summary ?? config.measures;
+  const columns = fields.map((name) => columnsByName.get(name));
+  const expected = summary ? 5 : config.kind === "candlestick" ? 4 : 1;
   if (
     !dimension ||
     columns.length !== expected ||
-    duplicate([...config.measures]) ||
-    config.measures.includes(config.dimension) ||
+    duplicate([...fields]) ||
+    fields.includes(config.dimension) ||
     columns.some((column) => !column || !numeric.has(column.dataType))
   )
     return fail("missing-columns");
-  if (timeKinds.has(config.kind) && !temporal(dimension))
+  if (
+    timeKinds.has(config.kind) &&
+    !(config.kind === "bump"
+      ? canUseBumpPeriod(dimension)
+      : temporal(dimension))
+  )
     return fail("invalid-time");
   const measures = columns as Column[];
   const units = measures.map((column) => column.unit?.trim() || "");
-  if (config.kind === "candlestick" && new Set(units).size > 1)
+  if ((config.kind === "candlestick" || summary) && new Set(units).size > 1)
     return fail("missing-columns");
+  const volumeColumn =
+    config.volume && config.kind === "candlestick"
+      ? columnsByName.get(config.volume)
+      : undefined;
+  if (
+    config.volume &&
+    config.kind === "candlestick" &&
+    (!volumeColumn ||
+      !numeric.has(volumeColumn.dataType) ||
+      config.volume === config.dimension ||
+      config.measures.includes(config.volume))
+  )
+    return fail("invalid-volume");
 
   const all: Source[] = [];
   for (const [index, row] of result.rows.entries()) {
@@ -238,7 +312,16 @@ export function prepareAdvancedChart(
       continue;
     }
     const found = measures
-      .map((column) => measureValue(row[column.name]))
+      .map(
+        (column) =>
+          measureValue(row[column.name]) ??
+          (config.kind === "waterfall" &&
+          config.waterfallMeasure &&
+          row[config.waterfallMeasure] === "total" &&
+          row[column.name] === null
+            ? { value: 0, exact: zero, original: 0 }
+            : undefined),
+      )
       .filter((item) => item !== undefined);
     if (found.length !== measures.length) return fail("invalid-number");
     all.push({
@@ -252,6 +335,17 @@ export function prepareAdvancedChart(
   }
 
   const base = { kind: config.kind, columns: measures, unit: units[0] };
+  if (summary) {
+    if (duplicate(all.map(({ label }) => label)))
+      return fail("duplicate-position");
+    if (all.some(({ exact }) => !validBoxSummary(exact)))
+      return fail("invalid-box");
+    return success({
+      ...base,
+      boxPrecomputed: true,
+      points: all.map((item) => point(item)),
+    });
+  }
 
   if (config.kind === "waterfall" || config.kind === "funnel") {
     const order = config.order && columnsByName.get(config.order);
@@ -292,38 +386,86 @@ export function prepareAdvancedChart(
         sorted.some(
           (item, index) =>
             item.exact[0].integer < 0n ||
+            !isIntegral(item.exact[0]) ||
             (index > 0 && compareSource(item, sorted[index - 1]) > 0),
         )
       )
         return fail("invalid-funnel");
       return success({
         ...base,
-        points: sorted.map((item) =>
-          point(item, [item.values[0], item.values[0] / initial]),
-        ),
+        points: sorted.map((item, index) => {
+          const previous = sorted[index - 1];
+          if (!previous) return point(item, [item.values[0], 1]);
+          const delta = sumExactly(previous.exact[0], {
+            ...item.exact[0],
+            integer: -item.exact[0].integer,
+          });
+          const conversion = previous.values[0]
+            ? item.values[0] / previous.values[0]
+            : undefined;
+          return {
+            ...point(item, [item.values[0], item.values[0] / initial]),
+            conversion,
+            dropout: {
+              count: decimalLabel(delta),
+              rate: previous.values[0]
+                ? Number(decimalLabel(delta)) / previous.values[0]
+                : undefined,
+            },
+          };
+        }),
       });
     }
+    if (
+      config.waterfallMeasure &&
+      (!columnsByName.has(config.waterfallMeasure) ||
+        [config.dimension, config.order, ...config.measures].includes(
+          config.waterfallMeasure,
+        ) ||
+        sorted.some(
+          ({ row }) =>
+            !["relative", "absolute", "total"].includes(
+              String(row[config.waterfallMeasure!]),
+            ),
+        ))
+    )
+      return fail("invalid-waterfall");
     let total = zero;
-    const points: AdvancedPoint[] = sorted.map((item) => {
-      const start = Number(decimalLabel(total));
-      total = sumExactly(total, item.exact[0]);
+    const points: AdvancedPoint[] = [];
+    for (const item of sorted) {
+      const measure = config.waterfallMeasure
+        ? (item.row[config.waterfallMeasure] as WaterfallMeasure)
+        : "relative";
+      const start = measure === "relative" ? Number(decimalLabel(total)) : 0;
+      if (measure === "absolute") total = item.exact[0];
+      if (measure === "relative") total = sumExactly(total, item.exact[0]);
+      if (
+        measure === "total" &&
+        item.exact[0].integer !== 0n &&
+        compareDecimal(total, item.exact[0]) !== 0
+      )
+        return fail("invalid-waterfall");
       const end = decimalLabel(total);
-      return {
+      points.push({
         ...point(item, [start, Number(end)]),
-        original: [item.original[0], end],
-      };
-    });
+        original: [measure === "total" ? end : item.original[0], end],
+        waterfallMeasure: measure,
+        isTotal: measure === "total",
+      });
+    }
     if (points.some(({ original }) => !measureValue(original[1])))
       return fail("invalid-number");
     const totalLabel = decimalLabel(total);
-    points.push({
-      key: "total",
-      label: "",
-      values: [0, Number(totalLabel)],
-      original: [totalLabel, totalLabel],
-      rows: sorted.map((item) => item.index),
-      isTotal: true,
-    });
+    if (!config.waterfallMeasure)
+      points.push({
+        key: "total",
+        label: "",
+        values: [0, Number(totalLabel)],
+        original: [totalLabel, totalLabel],
+        rows: sorted.map((item) => item.index),
+        isTotal: true,
+        waterfallMeasure: "total",
+      });
     return success({ ...base, points });
   }
 
@@ -382,6 +524,7 @@ export function prepareAdvancedChart(
           label,
           original: [],
           rows: items.map((item) => item.index),
+          observations: sorted,
           values: [
             lower,
             q1,
@@ -400,7 +543,9 @@ export function prepareAdvancedChart(
     item,
     time: daily
       ? dayCoordinate(item.row[config.dimension])
-      : parseChartTime(item.row[config.dimension]),
+      : config.kind === "bump"
+        ? periodCoordinate(item.row[config.dimension])
+        : parseChartTime(item.row[config.dimension]),
   }));
   if (dated.some((item) => item.time === null)) return fail("invalid-time");
   const ordered = dated
@@ -415,6 +560,16 @@ export function prepareAdvancedChart(
       config.measures.includes(grouping.name)
     )
       return fail("missing-columns");
+    const supplied = config.rank && columnsByName.get(config.rank);
+    if (
+      config.rank &&
+      (!supplied ||
+        !numeric.has(supplied.dataType) ||
+        [dimension.name, grouping.name, ...config.measures].includes(
+          supplied.name,
+        ))
+    )
+      return fail("invalid-rank");
     const periods = [...new Set(ordered.map(({ time }) => time))];
     const entities = new Map<number, Map<string, Source>>();
     const groups = new Set<string>();
@@ -433,17 +588,30 @@ export function prepareAdvancedChart(
       [...entities.values()].some((value) => value.size !== groups.size)
     )
       return fail("sparse-groups");
-    const points = periods.flatMap((time) => {
+    const points: AdvancedPoint[] = [];
+    let competitionValid = true;
+    let denseValid = true;
+    for (const time of periods) {
       const ranking = [...entities.get(time)!].sort((a, b) =>
         compareSource(b[1], a[1]),
       );
-      let rank = 1;
-      return ranking.map(([series, item], index) => {
-        if (index && compareSource(item, ranking[index - 1][1]) !== 0)
-          rank = index + 1;
-        return { ...point(item, [rank]), time, series };
-      });
-    });
+      let competition = 1;
+      let dense = 1;
+      for (const [index, [series, item]] of ranking.entries()) {
+        if (index && compareSource(item, ranking[index - 1][1]) !== 0) {
+          competition = index + 1;
+          dense += 1;
+        }
+        const inputRank = supplied && measureValue(item.row[supplied.name]);
+        if (supplied && (!inputRank || !isIntegral(inputRank.exact)))
+          return fail("invalid-rank");
+        const rank = inputRank ? inputRank.value : competition;
+        competitionValid &&= rank === competition;
+        denseValid &&= rank === dense;
+        if (!competitionValid && !denseValid) return fail("invalid-rank");
+        points.push({ ...point(item, [rank]), time, series });
+      }
+    }
     return success({ ...base, points, periods, groups: [...groups] });
   }
 
@@ -460,10 +628,31 @@ export function prepareAdvancedChart(
       )
     )
       return fail("invalid-ohlc");
-    return success({ ...base, points });
+    if (!volumeColumn) return success({ ...base, points });
+    const volumes = ordered.map(({ item }) =>
+      measureValue(item.row[volumeColumn.name]),
+    );
+    if (
+      volumes.some(
+        (volume) => volume === undefined || volume.exact.integer < 0n,
+      )
+    )
+      return fail("invalid-volume");
+    return success({
+      ...base,
+      volumeColumn,
+      points: points.map((item, index) => {
+        const { value, original } = volumes[index]!;
+        return { ...item, volume: { value, original } };
+      }),
+    });
   }
   if (config.kind === "calendar") {
-    if ((points.at(-1)!.time - points[0].time) / advancedDayMs > 366)
+    if (
+      new Date(points.at(-1)!.time).getUTCFullYear() -
+        new Date(points[0].time).getUTCFullYear() >=
+      10
+    )
       return fail("calendar-span");
     if (points.every((item) => item.missing)) return fail("no-rows");
     return success({ ...base, points });
@@ -485,9 +674,11 @@ export function prepareAdvancedChart(
     values.map((value) => Math.abs(value - baseline)).sort((a, b) => a - b),
     0.5,
   );
+  const threshold = mad > 0 ? (3.5 * mad) / 0.6745 : undefined;
   return success({
     ...base,
     baseline,
+    threshold,
     points: points.map((item) => ({
       ...item,
       flagged:

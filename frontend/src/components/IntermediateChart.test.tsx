@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Column, QueryResult } from "../api/schema";
 import { LocaleProvider } from "../app/providers";
 import { buildIntermediateChart } from "../lib/intermediateCharts";
@@ -187,7 +187,22 @@ describe("analysis chart transformations", () => {
   });
 });
 
-describe("rendered analysis charts", () => {
+const renderer = vi.hoisted(() => ({
+  echarts: vi.fn(),
+  plotly: vi.fn(),
+}));
+vi.mock("./RuntimeChart", () => ({
+  RuntimeChart: (props: { option: unknown; label: string }) => {
+    renderer.echarts(props.option);
+    return <div role="img" aria-label={props.label} />;
+  },
+  PlotlyChart: (props: { data: unknown; layout: unknown; label: string }) => {
+    renderer.plotly(props);
+    return <div role="img" aria-label={props.label} />;
+  },
+}));
+
+describe("analysis chart runtime mapping and interaction", () => {
   it("views different source observations through named keyboard controls", () => {
     localStorage.setItem("nla-locale", "en");
     const source = result([
@@ -210,48 +225,182 @@ describe("rendered analysis charts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next mark" }));
     expect(detail.getByText("7.10")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next mark" })).toBeDisabled();
-    expect(container.querySelectorAll("svg circle")).toHaveLength(2);
+    expect(renderer.echarts).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        series: [
+          expect.objectContaining({
+            type: "scatter",
+            data: [
+              expect.objectContaining({ rowKey: 0 }),
+              expect.objectContaining({ rowKey: 1 }),
+            ],
+          }),
+        ],
+      }),
+    );
   });
 
-  it("breaks combo lines at an explicitly missing measure and labels both sourced units", () => {
+  it("preserves optional color grouping, labels and explicit median guides", () => {
     const source = result([
-      { day: "2026-01-01", sales: "5", rate: "10" },
-      { day: "2026-01-02", sales: "7", rate: "20" },
-      { day: "2026-01-03", sales: "8", rate: null },
-      { day: "2026-01-05", sales: "8", rate: "25" },
+      { sales: "5", rate: "10", name: "<img src=x>", region: "North" },
+      { sales: "1", rate: "2", name: null, region: null },
     ]);
-    const { container } = render(
+    const config = {
+      kind: "scatter",
+      x: "sales",
+      y: "rate",
+      label: "name",
+      group: "region",
+    } as const;
+    expect(buildIntermediateChart(source, config)).toMatchObject({
+      groups: ["North", null],
+      points: [
+        { pointLabel: "<img src=x>", group: 0 },
+        { pointLabel: undefined, group: 1 },
+      ],
+      skipped: 0,
+    });
+    render(<IntermediateChart result={source} config={config} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Hiện đường trung vị" }),
+    );
+    const option = renderer.echarts.mock.lastCall![0];
+    expect(option.series[0].markLine.data).toEqual([
+      { name: "Trung vị", xAxis: 3 },
+      { name: "Trung vị", yAxis: 6 },
+    ]);
+    expect(
+      option.series.map((series: { name: string }) => series.name),
+    ).toEqual(["North", "Thiếu quan sát"]);
+    const tip = option.tooltip.formatter({ data: { rowKey: 0 } });
+    expect(tip).toContain("&lt;img src=x&gt;");
+    expect(tip).not.toContain("<img");
+  });
+
+  it("encodes bubble size by area proportional to the source measure", () => {
+    const source = result([
+      { sales: "5", rate: "10", quantity: "4" },
+      { sales: "1", rate: "2", quantity: "1" },
+    ]);
+    render(
       <IntermediateChart
         result={source}
-        config={{ kind: "combo", x: "day", y: "sales", secondary: "rate" }}
+        config={{ kind: "bubble", x: "sales", y: "rate", size: "quantity" }}
       />,
     );
-    expect(container.querySelectorAll("svg rect")).toHaveLength(4);
-    expect(container.querySelectorAll("svg circle")).toHaveLength(3);
-    const segments = container.querySelectorAll("svg polyline");
-    expect(segments).toHaveLength(1);
-    expect(segments[0].getAttribute("points")?.split(" ")).toHaveLength(2);
-    expect(container.querySelector("svg")?.textContent).toContain(
-      "Sales (VND)",
-    );
-    expect(container.querySelector("svg")?.textContent).toContain("Growth (%)");
+    const option = renderer.echarts.mock.lastCall![0];
+    expect(option.series[0].symbolSize([5, 10, 4])).toBe(38);
+    expect(option.series[0].symbolSize([1, 2, 1])).toBe(19);
+    expect(
+      screen.getByText("Diện tích bong bóng · Quantity (VND)"),
+    ).toBeVisible();
   });
-});
 
-it("draws a continuous line across observed monthly DATE buckets in a combo chart", () => {
-  const { container } = render(
-    <LocaleProvider>
+  it("passes contiguous bins and includes the maximum in a native Plotly histogram", () => {
+    const source = result([{ sales: "0" }, { sales: "5" }, { sales: "10" }]);
+    render(
       <IntermediateChart
-        result={result([
-          { day: "2025-01-01", sales: "20", rate: "4" },
-          { day: "2025-02-01", sales: "18", rate: "7" },
-          { day: "2025-03-01", sales: "25", rate: "9" },
-        ])}
-        config={{ kind: "combo", x: "day", y: "sales", secondary: "rate" }}
-      />
-    </LocaleProvider>,
-  );
-  expect(
-    container.querySelector("polyline")?.getAttribute("points")?.split(" "),
-  ).toHaveLength(3);
+        result={source}
+        config={{ kind: "histogram", x: "sales", bins: 2 }}
+      />,
+    );
+    expect(renderer.plotly).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: [
+          expect.objectContaining({
+            type: "histogram",
+            xbins: { start: 0, end: 2, size: 1 },
+            x: [0.5, 1.5, 1.5],
+          }),
+        ],
+        layout: expect.objectContaining({
+          bargap: 0,
+          xaxis: expect.objectContaining({ ticktext: ["0", "5", "10"] }),
+        }),
+      }),
+    );
+  });
+
+  it("keeps a category with only null observations, separate from zero in native heatmap", () => {
+    const source = result([
+      { name: "A", region: "North", sales: null },
+      { name: "B", region: "North", sales: "0" },
+      { name: "B", region: "South", sales: "4" },
+    ]);
+    render(
+      <IntermediateChart
+        result={source}
+        config={{ kind: "heatmap", x: "name", y: "region", size: "sales" }}
+      />,
+    );
+    const option = renderer.echarts.mock.lastCall![0];
+    expect(option.xAxis.data).toEqual(["A", "B"]);
+    expect(
+      option.series.map((series: { type: string }) => series.type),
+    ).toEqual(["heatmap", "heatmap"]);
+    expect(option.series[0].data).toHaveLength(2);
+    expect(option.series[1].data[0].value).toEqual([1, 0, 0]);
+    expect(option.visualMap[1].seriesIndex).toBe(1);
+  });
+
+  it("mixes two same-unit grouped bars and a different unit line with explicit gaps", () => {
+    const source = result([
+      { day: "2026-01-01", sales: "5", rate: "10", quantity: "1" },
+      { day: "2026-02-01", sales: "7", rate: "20", quantity: "2" },
+      { day: "2026-03-01", sales: "8", rate: null, quantity: "3" },
+      { day: "2026-04-01", sales: "8", rate: "25", quantity: "4" },
+    ]);
+    const config = {
+      kind: "combo",
+      x: "day",
+      y: "sales",
+      secondary: "rate",
+      extraBar: "quantity",
+    } as const;
+    expect(
+      buildIntermediateChart(source, {
+        ...config,
+        secondary: "quantity",
+        extraBar: "rate",
+      }),
+    ).toEqual({ error: "units" });
+    render(<IntermediateChart result={source} config={config} />);
+    const option = renderer.echarts.mock.lastCall![0];
+    expect(option.xAxis.type).toBe("time");
+    expect(option.yAxis.map(({ name }: { name: string }) => name)).toEqual([
+      "Sales (VND)",
+      "Growth (%)",
+    ]);
+    expect(option.series.map(({ type }: { type: string }) => type)).toEqual([
+      "bar",
+      "bar",
+      "line",
+    ]);
+    expect(option.series[2]).toMatchObject({
+      yAxisIndex: 1,
+      connectNulls: false,
+    });
+    expect(option.series[2].data[2].value[1]).toBeNull();
+    expect(option.series[2].data[1].value[1]).toBe(20);
+  });
+
+  it("sends real values and separate child observations to native hierarchical treemap", () => {
+    const source = result([
+      { name: "Chair", region: "North", sales: "13" },
+      { name: "Chair", region: "South", sales: "7" },
+    ]);
+    render(
+      <IntermediateChart
+        result={source}
+        config={{ kind: "treemap", x: "name", y: "sales", secondary: "region" }}
+      />,
+    );
+    expect(renderer.echarts.mock.lastCall![0].series[0]).toMatchObject({
+      type: "treemap",
+      data: [
+        { name: "North", children: [{ name: "Chair", value: 13, rowKey: 0 }] },
+        { name: "South", children: [{ name: "Chair", value: 7, rowKey: 1 }] },
+      ],
+    });
+  });
 });

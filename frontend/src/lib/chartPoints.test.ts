@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { breakDailyGaps, chartPoints, parseChartTime } from "./chartPoints";
+import {
+  breakCalendarGaps,
+  breakDailyGaps,
+  chartPoints,
+  observedCalendarGrain,
+  parseChartTime,
+} from "./chartPoints";
 import { formatValue } from "./format";
 import type { Column, QueryResult } from "../api/schema";
 
@@ -58,4 +64,28 @@ it("marks an unobserved day as a visual break while preserving the points on eit
     original: [null],
   });
   expect(last).toBe(friday);
+});
+
+it("keeps monthly gaps visible and avoids imposing a grain on irregular events", () => {
+  const points = ["2024-12-01", "2025-01-01", "2025-03-01"].map(
+    (day, index) => ({
+      index,
+      category: day,
+      time: parseChartTime(day),
+      series: [index],
+      original: [index],
+    }),
+  );
+  expect(observedCalendarGrain(points)).toBe("month");
+  expect(breakCalendarGaps(points, "month")[2]).toMatchObject({
+    time: parseChartTime("2025-02-01"),
+    series: [null],
+  });
+  expect(
+    observedCalendarGrain([
+      points[0],
+      points[1],
+      { ...points[2], time: parseChartTime("2025-03-15") },
+    ]),
+  ).toBeUndefined();
 });

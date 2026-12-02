@@ -17,16 +17,22 @@ export type IntermediateChartConfig = {
   y?: string;
   size?: string;
   secondary?: string;
+  group?: string;
+  label?: string;
+  extraBar?: string;
   bins?: number;
 };
 
 export type IntermediateChartError =
   | "fields"
   | "empty"
+  | "partialDistribution"
   | "precision"
   | "cardinality"
   | "duplicates"
   | "negative"
+  | "groups"
+  | "units"
   | "time"
   | "bins";
 
@@ -35,7 +41,13 @@ type Observation = {
   index: number;
   values: Cell[];
 };
-type Point = Observation & { x: number; y: number; size?: number };
+type Point = Observation & {
+  x: number;
+  y: number;
+  size?: number;
+  group?: number;
+  pointLabel?: string;
+};
 type Bucket = { start: number; end: number; count: number };
 type MatrixCell = Observation & { x: number; y: number; value: number };
 type WeightedLeaf = Observation & {
@@ -49,6 +61,7 @@ export type IntermediatePlot =
       kind: "scatter" | "bubble";
       columns: Column[];
       points: Point[];
+      groups: Cell[];
       skipped: number;
     }
   | { kind: "histogram"; columns: Column[]; bins: Bucket[]; skipped: number }
@@ -68,6 +81,7 @@ export type IntermediatePlot =
           label: Cell;
           time: number | null;
           bar: number | null;
+          extraBar: number | null;
           line: number | null;
         }
       >;
@@ -124,6 +138,11 @@ export function buildIntermediateChart(
   result: QueryResult,
   config: IntermediateChartConfig,
 ): IntermediatePlot | { error: IntermediateChartError } {
+  if (
+    config.kind === "histogram" &&
+    (result.truncated || result.rows.length < result.returnedRowCount)
+  )
+    return { error: "partialDistribution" };
   const columnsByName = new Map(
     result.columns.map((column) => [column.name, column]),
   );
@@ -157,6 +176,21 @@ export function buildIntermediateChart(
     return { error: "fields" };
   if (config.kind === "combo" && !require(config.secondary, numericColumn))
     return { error: "fields" };
+  if (config.kind === "combo" && config.extraBar) {
+    if (!require(config.extraBar, numericColumn)) return { error: "fields" };
+    if (!shouldUseSameAxis(columns[1], columns[3])) return { error: "units" };
+  }
+  const pointPlot = config.kind === "scatter" || config.kind === "bubble";
+  let groupIndex: number | undefined;
+  let labelIndex: number | undefined;
+  if (pointPlot && config.group) {
+    groupIndex = columns.length;
+    if (!require(config.group)) return { error: "fields" };
+  }
+  if (pointPlot && config.label) {
+    labelIndex = columns.length;
+    if (!require(config.label)) return { error: "fields" };
+  }
   if (
     config.kind === "treemap" &&
     config.secondary &&
@@ -173,7 +207,7 @@ export function buildIntermediateChart(
     histogram: [0],
     heatmap: [2],
     bubble: [0, 1, 2],
-    combo: [1, 2],
+    combo: config.extraBar ? [1, 2, 3] : [1, 2],
     treemap: [1],
   }[config.kind];
   if (
@@ -185,11 +219,16 @@ export function buildIntermediateChart(
     )
   )
     return { error: "precision" };
-  const complete = raw.filter(({ values }) =>
-    config.kind === "combo"
-      ? values[0] !== null && (values[1] !== null || values[2] !== null)
-      : values.every((value) => value !== null),
-  );
+  const complete = raw.filter(({ values }) => {
+    if (config.kind === "combo")
+      return (
+        values[0] !== null && values.slice(1).some((value) => value !== null)
+      );
+    const requiredValues = pointPlot
+      ? values.slice(0, numericIndices.length)
+      : values;
+    return requiredValues.every((value) => value !== null);
+  });
   const skipped = raw.length - complete.length;
   if (!complete.length) return { error: "empty" };
 
@@ -199,11 +238,27 @@ export function buildIntermediateChart(
       const bubble = config.kind === "bubble";
       if (bubble && complete.some(({ values }) => Number(values[2]) < 0))
         return { error: "negative" };
+      const eligible = bubble
+        ? complete.filter(({ values }) => Number(values[2]) > 0)
+        : complete;
+      const groups =
+        groupIndex === undefined
+          ? []
+          : [...new Set(eligible.map(({ values }) => values[groupIndex!]))];
+      if (groups.length > 8) return { error: "groups" };
       const points = complete.map((point) => ({
         ...point,
         x: Number(point.values[0]),
         y: Number(point.values[1]),
         ...(bubble ? { size: Number(point.values[2]) } : {}),
+        group:
+          groupIndex === undefined
+            ? undefined
+            : groups.indexOf(point.values[groupIndex]),
+        pointLabel:
+          labelIndex === undefined || point.values[labelIndex] === null
+            ? undefined
+            : String(point.values[labelIndex]),
       }));
       const visiblePoints = bubble
         ? points.filter((point) => point.size! > 0)
@@ -212,6 +267,7 @@ export function buildIntermediateChart(
         ? {
             kind: config.kind,
             columns,
+            groups,
             points: visiblePoints,
             skipped: raw.length - visiblePoints.length,
           }
@@ -243,16 +299,20 @@ export function buildIntermediateChart(
       return { kind: "histogram", columns, bins, skipped };
     }
     case "heatmap": {
-      const labelsX = [
-        ...new Map(
-          complete.map(({ values }) => [valueKey(values[0]), values[0]]),
-        ).values(),
-      ];
-      const labelsY = [
-        ...new Map(
-          complete.map(({ values }) => [valueKey(values[1]), values[1]]),
-        ).values(),
-      ];
+      const categories = raw.filter(
+        ({ values }) => values[0] !== null && values[1] !== null,
+      );
+      const labelsX = [...new Set(categories.map(({ values }) => values[0]))];
+      const labelsY = [...new Set(categories.map(({ values }) => values[1]))];
+      for (const [index, labels] of [labelsX, labelsY].entries()) {
+        if (!isTimeColumn(columns[index])) continue;
+        const times = new Map(
+          labels.map((label) => [label, parseChartTime(label)]),
+        );
+        if ([...times.values()].some((time) => time === null))
+          return { error: "time" };
+        labels.sort((left, right) => times.get(left)! - times.get(right)!);
+      }
       if (
         labelsX.length > 14 ||
         labelsY.length > 20 ||
@@ -280,6 +340,7 @@ export function buildIntermediateChart(
         label: point.values[0],
         time: timed ? parseChartTime(point.values[0]) : null,
         bar: point.values[1] === null ? null : Number(point.values[1]),
+        extraBar: point.values[3] == null ? null : Number(point.values[3]),
         line: point.values[2] === null ? null : Number(point.values[2]),
       }));
       if (timed && points.some((point) => point.time === null))
