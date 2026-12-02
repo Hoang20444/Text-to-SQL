@@ -19,7 +19,7 @@
 
 Nếu SQL chủ động lọc còn Top-K quốc gia rồi tính tỷ trọng, phần trăm trả lời cho Top-K đó. Muốn đọc tỷ trọng toàn bộ thì phải trả đủ nhóm phù hợp, ví dụ nhóm nhỏ được cộng thành **Khác** ngay trong SQL.
 
-**Khoảng trống thời gian.** Báo cáo theo ngày khai báo kỳ ngày, nên đoạn đường đứt tại các ngày thiếu. Với truy vấn thông thường, biểu đồ suy ra kỳ tháng hoặc năm khi có ít nhất ba mốc đều rơi vào đầu tháng lúc 00:00 UTC và có một cặp kỳ liền nhau. Nếu tất cả mốc là ngày 1/1, nhận dạng kỳ năm. Với các mốc không theo quy luật đó, biểu đồ giữ khoảng cách thời gian theo dữ liệu trả về. Muốn thể hiện ngày hoặc kỳ trống theo lịch nghiệp vụ riêng, trả dòng NULL cho những kỳ cần hiển thị.
+**Khoảng trống thời gian.** Báo cáo theo ngày khai báo kỳ ngày, nên đoạn đường đứt tại các ngày thiếu. Với truy vấn thông thường, biểu đồ suy ra kỳ tháng hoặc năm khi có ít nhất ba mốc đều rơi vào đầu tháng lúc 00:00 UTC và có một cặp kỳ liền nhau. Nếu tất cả mốc là ngày 1/1, nhận dạng kỳ năm. Với các mốc không theo quy luật đó, biểu đồ giữ khoảng cách thời gian theo dữ liệu trả về. Muốn thể hiện ngày hoặc kỳ trống theo lịch nghiệp vụ riêng, trả dòng NULL cho những kỳ cần hiển thị. Khi có khoảng trống, biểu đồ ghi chú ngay dưới vùng vẽ. Số 0 là quan sát hợp lệ.
 
 ## Level 2
 
@@ -59,7 +59,8 @@ Pivot dữ liệu dài chỉ sắp xếp lại các giá trị theo nhóm, bảo
 
 - Với dữ liệu rộng, mỗi dòng là một kỳ hoặc hạng mục và mỗi cột số là một chuỗi. Trong **Thiết lập cột**, kiểu **Đường**, **Cột** và **Cột theo nhóm** cho chọn tối đa 24 cột số. Các chuỗi cùng đơn vị dùng chung một trục giá trị. Có tối đa ba đơn vị trên cùng biểu đồ.
 - Đơn vị từ semantic model được dùng khi metadata xác nhận được công thức của đúng chỉ số. Với cột chưa có đơn vị, có thể khai báo đơn vị hiển thị của chuỗi. Cấu hình này chỉ áp dụng cho lần xem biểu đồ, không quy đổi số, ghi lại SQL hoặc sửa metadata warehouse. Chẳng hạn, dùng USD cho tổng hóa đơn và “hóa đơn” cho số lượng hóa đơn để giữ riêng trục tiền và trục đếm.
-- Với dữ liệu dài, đặt một cột đổi theo kỳ/hạng mục, một cột nhóm và một cột giá trị. Biểu đồ trải nhóm thành chuỗi, giữ NULL ở tổ hợp chưa có quan sát. Legend cuộn được và có thể ẩn/hiện từng chuỗi. Mở **Xem dữ liệu truy vấn** để đọc đủ giá trị gốc.
+- Với dữ liệu dài, đặt một cột đổi theo kỳ/hạng mục, một cột nhóm và một cột giá trị. Biểu đồ trải nhóm thành chuỗi, giữ NULL ở tổ hợp chưa có quan sát. Chú giải cuộn trên màn rộng. Khi vùng biểu đồ rộng dưới 500 px, mở **Ẩn hoặc hiện chuỗi** để đọc tên đầy đủ và bật/tắt từng chuỗi. Mở **Xem dữ liệu truy vấn** để đọc đủ giá trị gốc.
+- Khi vùng biểu đồ rộng dưới 500 px, biểu đồ nhiều đơn vị mặc định mở một trục. Trong **Đơn vị trên biểu đồ**, chọn trục khác hoặc **Tất cả đơn vị**. Trên màn rộng, mặc định mở đủ trục. Rê chuột lên mốc giữ nguyên độ đậm của các chuỗi đang hiển thị.
 - Biểu đồ cột chồng và diện tích yêu cầu các chuỗi cùng đơn vị. Chọn chồng theo tổng cho các phần cộng được về mặt nghiệp vụ. Tỷ lệ hoặc số đếm khác mẫu số cần được so sánh trên trục riêng hoặc trong biểu đồ riêng.
 
 **Kịch bản đối chiếu Chinook.** Trên PostgreSQL, truy vấn 24 quốc gia theo 5 năm trả 101 dòng quan sát, tổng 2.328,60 USD. Trong 120 tổ hợp năm–quốc gia có 19 tổ hợp không có dòng. Với tập bảy quốc gia dẫn đầu toàn kỳ, truy vấn trả 35 dòng và tổng 1.571,80 USD. Truy vấn có hai đơn vị trong năm 2025 trả 12 tháng và tổng 450,58 USD qua 80 hóa đơn. Tháng 1 có 37,62 USD và 7 hóa đơn. Các số đó được đối chiếu từ SQL. [Ba câu SQL có thể chạy lại](../evidence/visualization/multiseries-qa.sql).

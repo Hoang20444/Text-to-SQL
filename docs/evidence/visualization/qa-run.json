@@ -595,6 +595,7 @@
         "USD"
       ],
       "zoom": 0,
+      "hoverPreservesAllSeries": true,
       "mobile": true
     },
     {
@@ -637,6 +638,8 @@
         "bar"
       ],
       "zoom": 0,
+      "mobileAxes": 1,
+      "mobilePlotRatio": 0.8012422360248447,
       "mobile": true
     },
     {

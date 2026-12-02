@@ -39,7 +39,13 @@ function makeOptions(
     columns = fields,
     width = 356,
     stackedArea = false,
-  }: { columns?: Column[]; width?: number; stackedArea?: boolean } = {},
+    visibleUnit,
+  }: {
+    columns?: Column[];
+    width?: number;
+    stackedArea?: boolean;
+    visibleUnit?: string;
+  } = {},
 ) {
   const points = observations.map((point) => ({
     ...point,
@@ -61,6 +67,7 @@ function makeOptions(
     compact: false,
     verticalGroup: false,
     stackedArea,
+    visibleUnit,
     daily: false,
     copy: (word) => word,
   });
@@ -87,7 +94,7 @@ describe("Telemetry chart axes", () => {
       {
         name: "V",
         position: "right",
-        offset: 42,
+        offset: 44,
         max: 250,
         splitLine: { show: false },
       },
@@ -102,7 +109,25 @@ describe("Telemetry chart axes", () => {
       type: "scroll",
       selectedMode: "multiple",
     });
-    expect(option.grid).toMatchObject({ right: 101 });
+    expect(option.grid).toMatchObject({ right: 105 });
+  });
+
+  it("filters an axis without changing its series colors or original observations", () => {
+    const all = makeOptions("line");
+    const narrowed = makeOptions("line", { visibleUnit: "A" });
+    const original = Array.isArray(all.series) ? all.series : [];
+    const selected = Array.isArray(narrowed.series) ? narrowed.series : [];
+    expect(narrowed.yAxis).toMatchObject([
+      { name: "A", position: "left", interval: 5 },
+    ]);
+    expect(selected).toHaveLength(8);
+    expect(selected[0]).toMatchObject({
+      name: original[8].name,
+      yAxisIndex: 0,
+      data: observations.map((point) => [point.time, point.series[8]]),
+      emphasis: { focus: "none" },
+    });
+    expect(narrowed.color).toEqual((all.color as string[]).slice(8, 16));
   });
 
   it("assigns grouped bars of unlike units to their vertical axes", () => {
@@ -114,7 +139,7 @@ describe("Telemetry chart axes", () => {
     expect(option.yAxis).toMatchObject([
       { name: "kW", offset: 0, min: 0 },
       { name: "A", offset: 0, min: 0 },
-      { name: "V", offset: 57, min: 0 },
+      { name: "V", offset: 61, min: 0 },
     ]);
     expect(option.series).toMatchObject([
       { type: "bar", yAxisIndex: 0 },

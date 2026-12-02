@@ -418,3 +418,35 @@
 .bi-chart .bi-chart-kpi strong {
   letter-spacing: -0.035em;
 }
+
+.bi-chart-unit-filter {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 0 10px;
+}
+
+.bi-chart-unit-filter .field {
+  min-width: min(180px, 100%);
+  margin: 0;
+}
+
+.bi-chart-unit-filter select {
+  width: 100%;
+}
+
+.bi-chart-gap-note {
+  color: var(--muted, #526780);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  margin: 2px 0 8px;
+}
+
+.bi-chart-expand {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 520px) {
+  .bi-chart-unit-filter .field {
+    width: 100%;
+  }
+}

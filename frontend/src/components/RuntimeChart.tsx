@@ -21,12 +21,14 @@ function useChartText() {
         error:
           "The chart could not be drawn. View the data or adjust the mapping.",
         download: "Download chart SVG",
+        series: "Show or hide series",
       }
     : {
         loading: "Đang vẽ biểu đồ…",
         error:
           "Không vẽ được biểu đồ. Xem dữ liệu hoặc điều chỉnh cột đã chọn.",
         download: "Tải biểu đồ SVG",
+        series: "Ẩn hoặc hiện chuỗi",
       };
 }
 
@@ -37,11 +39,13 @@ export function RuntimeChart({
   label,
   height = 374,
   showExport = true,
+  seriesList = false,
 }: {
   option: EChartsOption;
   label: string;
   height?: number;
   showExport?: boolean;
+  seriesList?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
@@ -49,6 +53,25 @@ export function RuntimeChart({
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+
+  const selectedSeries = useRef<Record<string, boolean>>({});
+  const [selection, setSelection] = useState(selectedSeries.current);
+  const legend =
+    option.legend && !Array.isArray(option.legend) ? option.legend : undefined;
+  const palette = Array.isArray(option.color) ? option.color : [];
+  const names =
+    seriesList && Array.isArray(option.series)
+      ? option.series.flatMap((series, index) => {
+          if (typeof series.name !== "string") return [];
+          const color = palette[index];
+          return [
+            {
+              name: series.name,
+              color: typeof color === "string" ? color : undefined,
+            },
+          ];
+        })
+      : [];
 
   useLayoutEffect(() => {
     const element = host.current;
@@ -59,6 +82,13 @@ export function RuntimeChart({
       .then(({ init }) => {
         if (disposed) return;
         chart.current = init(element, undefined, { renderer: "svg" });
+        chart.current.on("legendselectchanged", (event) => {
+          const { selected } = event as unknown as {
+            selected: Record<string, boolean>;
+          };
+          selectedSeries.current = { ...selectedSeries.current, ...selected };
+          setSelection(selectedSeries.current);
+        });
         if (typeof ResizeObserver !== "undefined") {
           observer = new ResizeObserver(() => chart.current?.resize());
           observer.observe(element);
@@ -79,19 +109,14 @@ export function RuntimeChart({
   useEffect(() => {
     if (!rendererReady || !chart.current) return;
     try {
-      const previous = chart.current.getOption() as
-        { legend?: { selected?: Record<string, boolean> }[] } | undefined;
-      const lastSelection = previous?.legend?.[0]?.selected;
-      const legend =
-        option.legend && !Array.isArray(option.legend) && lastSelection
-          ? { ...option.legend, selected: lastSelection }
-          : option.legend;
       const final = {
         animation: false,
         backgroundColor: "#ffffff",
         textStyle: { fontFamily: font, color: "#314861" },
         ...option,
-        legend,
+        legend: legend
+          ? { ...legend, selected: { ...legend.selected, ...selection } }
+          : option.legend,
         tooltip: Array.isArray(option.tooltip)
           ? option.tooltip
           : {
@@ -108,7 +133,7 @@ export function RuntimeChart({
     } catch {
       setStatus("error");
     }
-  }, [option, rendererReady]);
+  }, [legend, option, rendererReady]);
 
   return (
     <div className="runtime-chart" data-renderer="echarts">
@@ -130,6 +155,37 @@ export function RuntimeChart({
         }}
         style={{ height }}
       />
+      {status === "ready" && names.length > 1 && (
+        <details className="runtime-series-list">
+          <summary>{copy.series}</summary>
+          <ul>
+            {names.map(({ name, color }) => (
+              <li key={name}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selection[name] !== false}
+                    onChange={() =>
+                      chart.current?.dispatchAction({
+                        type: "legendToggleSelect",
+                        name,
+                      })
+                    }
+                  />
+                  <span
+                    className="runtime-series-color"
+                    style={{ backgroundColor: color }}
+                    aria-hidden="true"
+                  />
+                  {typeof legend?.formatter === "function"
+                    ? legend.formatter(name)
+                    : name}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {showExport && (
         <div className="runtime-chart-actions">
           <Button

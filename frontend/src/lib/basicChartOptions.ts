@@ -51,6 +51,8 @@ type Options = {
   compact: boolean;
   verticalGroup: boolean;
   stackedArea: boolean;
+  visibleUnit?: string;
+  seriesList?: boolean;
   daily: boolean;
   period?: { startInclusive: string; endExclusive: string };
   copy: (key: string) => string;
@@ -82,20 +84,43 @@ function html(value: string) {
 type TooltipPoint = { dataIndex?: number; seriesIndex?: number };
 
 export function buildBasicChartOptions({
-  points,
-  allPoints,
-  spec,
+  points: pagePoints,
+  allPoints: sourcePoints,
+  spec: fullSpec,
   columns,
   region,
   width,
   compact,
   verticalGroup,
   stackedArea,
+  visibleUnit,
+  seriesList,
   daily,
   period,
   copy,
 }: Options): EChartsOption {
-  const dimensions = columns.find((column) => column.name === spec.x);
+  const dimensions = columns.find((column) => column.name === fullSpec.x);
+  const columnIndex = new Map(columns.map((column) => [column.name, column]));
+  const indexes = fullSpec.series.flatMap(({ column }, index) =>
+    visibleUnit === undefined ||
+    columnIndex.get(column)?.unit?.trim() === visibleUnit
+      ? [index]
+      : [],
+  );
+  const spec =
+    visibleUnit === undefined
+      ? fullSpec
+      : { ...fullSpec, series: indexes.map((index) => fullSpec.series[index]) };
+  const filterPoints = (rows: ChartPoint[]) =>
+    visibleUnit === undefined
+      ? rows
+      : rows.map((point) => ({
+          ...point,
+          series: indexes.map((index) => point.series[index]),
+          original: indexes.map((index) => point.original[index]),
+        }));
+  const points = filterPoints(pagePoints);
+  const allPoints = filterPoints(sourcePoints);
   const measures = spec.series.map(({ column }) =>
     columns.find((entry) => entry.name === column),
   );
@@ -130,8 +155,11 @@ export function buildBasicChartOptions({
   );
   const hasLegend = !shares && names.length > 1;
   const denseTooltip = names.length > 6 || multiAxis;
-  const colors =
-    names.length <= chartColors.length ? chartColors : telemetryColors;
+  const palette =
+    fullSpec.series.length <= chartColors.length
+      ? chartColors
+      : telemetryColors;
+  const colors = indexes.map((index) => palette[index % palette.length]);
   const tickNumber = new Intl.NumberFormat(region, {
     notation: "compact",
     maximumFractionDigits: 2,
@@ -237,7 +265,7 @@ export function buildBasicChartOptions({
     color: colors,
     aria: { enabled: true },
     legend: {
-      show: hasLegend,
+      show: hasLegend && !seriesList,
       type: "scroll",
       bottom: 3,
       left: 6,
@@ -323,7 +351,7 @@ export function buildBasicChartOptions({
     };
   }
 
-  const rightAxisStep = small ? 42 : 57;
+  const rightAxisStep = small ? 44 : 61;
   const valueAxes = axisGroups.map(([axisUnit, positions], index) => {
     const axisPoints =
       axisGroups.length === 1
@@ -332,7 +360,7 @@ export function buildBasicChartOptions({
             ...point,
             series: positions.map((position) => point.series[position]),
           }));
-    const { domain } = chartNumberScale(axisPoints, {
+    const { domain, ticks } = chartNumberScale(axisPoints, {
       stacked: stack,
       zero: spec.type !== "line" || daily,
       headroom: vertical && !stack,
@@ -346,6 +374,7 @@ export function buildBasicChartOptions({
       type: "value",
       min: domain[1] > domain[0] ? domain[0] : undefined,
       max: domain[1] > domain[0] ? domain[1] : undefined,
+      interval: ticks[1] > ticks[0] ? ticks[1] - ticks[0] : undefined,
       name: yName,
       nameLocation: "end",
       position: index === 0 ? "left" : "right",
@@ -398,11 +427,11 @@ export function buildBasicChartOptions({
       symbolSize: daily ? 6 : 5,
       lineStyle: {
         type: strokePatterns[
-          Math.floor(i / chartColors.length) % strokePatterns.length
+          Math.floor(indexes[i] / chartColors.length) % strokePatterns.length
         ],
-        width: spec.type === "area" ? 1.5 : names.length > 12 ? 1.55 : 2.4,
+        width: spec.type === "area" ? 1.7 : names.length > 12 ? 2 : 2.4,
       },
-      emphasis: { focus: "series" },
+      emphasis: { focus: "none" },
       areaStyle:
         spec.type !== "area"
           ? undefined
@@ -427,7 +456,7 @@ export function buildBasicChartOptions({
           typeof point.value === "number" ? tickNumber.format(point.value) : "",
       },
       itemStyle: { borderRadius: stack ? 0 : 2 },
-      emphasis: { focus: "series" },
+      emphasis: { focus: "none" },
     }));
   }
   const calendarAnchors =
@@ -443,7 +472,7 @@ export function buildBasicChartOptions({
       index % tickStride === 0 || index === calendarAnchors.length - 1,
   );
   const hasSlider = time && points.length > 30 && !compact;
-  const legendSpace = hasLegend ? 25 : 0;
+  const legendSpace = hasLegend && !seriesList ? 25 : 0;
   const baselineBottom = time ? (hasSlider ? 64 : 31) : vertical ? 57 : 42;
   return {
     ...base,

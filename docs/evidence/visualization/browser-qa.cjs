@@ -593,6 +593,85 @@ async function hoverMark(page, workbench, kind, expected) {
   return false;
 }
 
+async function readLineRendering(workbench) {
+  return workbench
+    .locator(".runtime-chart-surface")
+    .evaluate(async (element) => {
+      const dependency = performance
+        .getEntriesByType("resource")
+        .find(({ name }) => name.includes("/echarts_core.js?"))?.name;
+      const { getInstanceByDom } = await import(dependency);
+      const chart = getInstanceByDom(element);
+      const option = chart.getOption();
+      const paths = chart
+        .getZr()
+        .storage.getDisplayList()
+        .filter((shape) => shape.type === "ec-polyline")
+        .map((shape) => shape.style.opacity ?? 1)
+        .sort();
+      const grid = chart
+        .getModel()
+        .getComponent("grid")
+        .coordinateSystem.getRect();
+      return {
+        axes: option.yAxis.map(({ name, interval }) => ({ name, interval })),
+        observed: option.series[0].data,
+        visibleSeries: option.series.length,
+        paths,
+        plotWidth: grid.width,
+        hostWidth: element.clientWidth,
+      };
+    });
+}
+
+async function checkResponsiveUnits(workbench) {
+  const picker = workbench.getByLabel("Đơn vị trên biểu đồ");
+  const initial = await readLineRendering(workbench);
+  assert.deepEqual(
+    initial.axes.map(({ name }) => name),
+    ["°C"],
+  );
+  assert.equal(initial.visibleSeries, 8);
+  assert.ok(initial.plotWidth / initial.hostWidth >= 0.75);
+  for (const unit of ["L/min", "bar"]) {
+    await picker.selectOption(unit);
+    const view = await readLineRendering(workbench);
+    assert.deepEqual(
+      view.axes.map(({ name }) => name),
+      [unit],
+    );
+    assert.equal(view.visibleSeries, 8);
+  }
+  await picker.selectOption("");
+  const expanded = await readLineRendering(workbench);
+  assert.deepEqual(
+    expanded.axes.map(({ name }) => name),
+    ["°C", "L/min", "bar"],
+  );
+  assert.equal(expanded.visibleSeries, 24);
+  await picker.selectOption("°C");
+  await workbench.getByText("Ẩn hoặc hiện chuỗi", { exact: true }).click();
+  const first = workbench
+    .locator(".runtime-series-list")
+    .getByRole("checkbox")
+    .first();
+  const before = await readLineRendering(workbench);
+  await first.uncheck();
+  assert.equal(await first.isChecked(), false);
+  assert.equal(
+    (await readLineRendering(workbench)).paths.length,
+    before.paths.length - 1,
+  );
+  await picker.selectOption("L/min");
+  await picker.selectOption("°C");
+  assert.equal(await first.isChecked(), false);
+  await first.check();
+  return {
+    mobileAxes: initial.axes.length,
+    mobilePlotRatio: initial.plotWidth / initial.hostWidth,
+  };
+}
+
 async function main() {
   const token = await accessToken();
   const report = await recordedReport(token);
@@ -663,6 +742,14 @@ async function main() {
             suite === "multiseries"
               ? await inspectMultiseries(workbench, entry)
               : await inspectRenderer(workbench, entry);
+          if (suite === "fixtures" && kind === "line") {
+            const rendering = await readLineRendering(workbench);
+            assert.equal(rendering.observed[2][1], null);
+            assert.equal(rendering.axes[0].interval, 25);
+            await workbench
+              .getByText("Đường ngắt tại mốc thiếu dữ liệu.")
+              .waitFor();
+          }
           const prefix = String(index + 1).padStart(2, "0");
           const directory = path.resolve(output, suite === "sql" ? "" : suite);
           const filename = path.join(directory, prefix + "-" + name + ".png");
@@ -688,6 +775,9 @@ async function main() {
             }
           }
           if (suite === "multiseries" && name === "annual-24") {
+            await page.mouse.move(3, 3);
+            const idle = await readLineRendering(workbench);
+            assert.equal(idle.paths.length, 24);
             const moved = await hoverMark(
               page,
               workbench,
@@ -695,6 +785,13 @@ async function main() {
               /USD/,
             );
             assert.ok(moved, "Pointer tooltip for dense chart");
+            const active = await readLineRendering(workbench);
+            assert.deepEqual(
+              active.paths,
+              idle.paths,
+              "Axis hover preserves the opacity of all lines",
+            );
+            audit.hoverPreservesAllSeries = true;
             await workbench.screenshot({
               path: path.join(directory, "hover-annual-24.png"),
             });
@@ -702,7 +799,8 @@ async function main() {
           }
           await validateMobile(page, workbench);
           if (suite === "multiseries" && name === "telemetry-24") {
-            await workbench.screenshot({
+            Object.assign(audit, await checkResponsiveUnits(workbench));
+            await workbench.locator(".bi-chart-figure").screenshot({
               path: path.join(directory, "telemetry-mobile.png"),
             });
           }

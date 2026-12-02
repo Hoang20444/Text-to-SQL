@@ -143,3 +143,12 @@ Commit `test(visualization): record SQL, browser and Ollama evidence`.
 - PASS 70 ca Chrome với bộ renderer thật trong app, có 48 ca dương tính kiểm giao diện 390 px. PASS tải SVG biểu đồ, PNG KPI, chú giải thu gọn, tooltip và đối chiếu từng chuỗi theo đơn vị.
 - Ghi riêng luồng live SQL Server, báo cáo nhiều SQL và Pareto với Ollama 4B. Ca OHLC dùng dữ liệu AAPL lịch sử từ nguồn Plotly có ref và SHA; ca 24 chuỗi cảm biến dùng fixture có đánh dấu.
 - Kết quả Ollama local chưa đạt 22/22. Lần chạy 4B toàn bộ có 11 snapshot, 10 đúng khi rà SQL. 9B hết ngân sách ở cả bảy câu đã đo. Giữ kết quả lỗi trong hồ sơ.
+
+## 2026-12-02 16:06 UTC+07 · FE · module/analytics-report-and-charts
+
+Commit `fix(visualization): keep trends readable on hover and narrow screens`.
+
+- Sửa trạng thái hover làm mờ các chuỗi khác. Tăng độ dày nét với nhiều chuỗi và dùng vạch trục số cách đều.
+- Dưới 500 px, mặc định vẽ một trục đơn vị, cho chuyển đơn vị hoặc mở đủ trục. Danh sách chuỗi mobile có tên đầy đủ và lưu lựa chọn khi đổi đơn vị.
+- Chú thích đường ngắt tại mốc thiếu. Ca đối chứng giữ tháng 3 là NULL. Chrome đối chiếu độ đậm của 24 chuỗi, đổi cả ba đơn vị, bật/tắt chuỗi và kiểm vùng vẽ đạt khoảng 80% chiều rộng tại 390 px.
+- Build, 226 test frontend và 70 ca Chrome PASS. Đã cập nhật các ảnh liên quan.

@@ -23,6 +23,8 @@ import {
 import {
   chartPoints,
   parseChartTime,
+  breakCalendarGaps,
+  observedCalendarGrain,
   rankChartPoints,
   type ChartPoint,
 } from "../lib/chartPoints";
@@ -364,6 +366,9 @@ const chartCopy = {
   "Biểu đồ hỗ trợ tối đa ba đơn vị, mỗi đơn vị có một trục.":
     "The chart supports up to three units, each on a separate axis.",
   "Chọn tối đa 24 chuỗi cho một biểu đồ.": "Select up to 24 series per chart.",
+  "Đơn vị trên biểu đồ": "Chart units",
+  "Tất cả đơn vị": "All units",
+  "Đường ngắt tại mốc thiếu dữ liệu.": "Gaps mark periods with missing values.",
   "Tải ảnh chỉ số": "Download KPI image",
   "Đang tạo ảnh chỉ số…": "Preparing KPI image…",
   "Không xuất được ảnh chỉ số. Hãy thử lại.":
@@ -426,6 +431,35 @@ function ChartPlot({
   showExport: boolean;
 }) {
   const copy = useChartCopy();
+  const [unitChoice, setUnitChoice] = useState<string>();
+  const measureUnits = spec.series.map(({ column }) =>
+    result.columns.find((field) => field.name === column)?.unit?.trim(),
+  );
+  const chartUnits = [
+    ...new Set(measureUnits.filter((unit): unit is string => Boolean(unit))),
+  ];
+  const filterByUnit = supportsMultiAxis(spec.type) && chartUnits.length > 1;
+  const chosenUnit = filterByUnit
+    ? unitChoice === ""
+      ? undefined
+      : unitChoice && chartUnits.includes(unitChoice)
+        ? unitChoice
+        : width < 500
+          ? chartUnits[0]
+          : undefined
+    : undefined;
+  const timed = spec.type === "line" || spec.type === "area";
+  const grain = timeBucket ?? observedCalendarGrain(allPoints);
+  const gap =
+    timed &&
+    (allPoints.some((point) =>
+      point.series.some(
+        (value, index) =>
+          value === null && (!chosenUnit || measureUnits[index] === chosenUnit),
+      ),
+    ) ||
+      (grain !== undefined &&
+        breakCalendarGaps(allPoints, grain).length > allPoints.length));
   const shares = spec.type === "pie" || spec.type === "donut";
   const cartesian =
     ["column", "stacked-bar", "line", "area"].includes(spec.type) ||
@@ -436,11 +470,14 @@ function ChartPlot({
       : 295
     : cartesian
       ? width < 500
-        ? 265
+        ? filterByUnit
+          ? 306
+          : 265
         : compact
           ? 319
           : 360
       : Math.max(150, data.length * (spec.series.length > 1 ? 55 : 35) + 58);
+  const seriesList = width < 500 && !shares && spec.series.length > 1;
   const option = buildBasicChartOptions({
     points: data,
     allPoints,
@@ -451,6 +488,8 @@ function ChartPlot({
     compact,
     verticalGroup: columnLayout,
     stackedArea: stackArea,
+    visibleUnit: chosenUnit,
+    seriesList,
     daily: timeBucket === "day",
     period: calendarRange,
     copy,
@@ -469,12 +508,35 @@ function ChartPlot({
     <div
       className={shares ? "bi-chart-share-layout" : "bi-chart-native-layout"}
     >
+      {filterByUnit && (
+        <div className="bi-chart-unit-filter">
+          <Field label={copy("Đơn vị trên biểu đồ")}>
+            <select
+              value={chosenUnit ?? ""}
+              onChange={(event) => setUnitChoice(event.target.value)}
+            >
+              <option value="">{copy("Tất cả đơn vị")}</option>
+              {chartUnits.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unit}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      )}
       <RuntimeChart
         option={option}
         label={spec.title}
         height={height}
         showExport={showExport}
+        seriesList={seriesList}
       />
+      {gap && (
+        <p className="bi-chart-gap-note">
+          {copy("Đường ngắt tại mốc thiếu dữ liệu.")}
+        </p>
+      )}
       {shares && (
         <dl className="bi-chart-shares" aria-label={copy(chartLabels.pie)}>
           {data.map((point, index) => (
@@ -950,6 +1012,12 @@ export function Visualization({
                   {copy(ranked ? "Xếp hạng" : "Thứ tự truy vấn")}
                 </Button>
               )}
+            {compact && spec.series.length > 6 && (
+              <Button className="bi-chart-expand" onClick={toggleFullscreen}>
+                <Maximize2 size={16} aria-hidden="true" />
+                {copy(fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình")}
+              </Button>
+            )}
           </div>
           <ChartPlot
             data={data}
