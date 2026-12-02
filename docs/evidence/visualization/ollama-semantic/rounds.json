@@ -1,0 +1,385 @@
+{
+  "initial-check": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 28689,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "TIMEOUT",
+      "error": "QUERY_TIMEOUT",
+      "latencyMs": 35322,
+      "chart": "combo",
+      "expectedRows": 12,
+      "exact": false
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 22073,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 19726,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "TIMEOUT",
+      "error": "QUERY_TIMEOUT",
+      "latencyMs": 35262,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "exact": false
+    },
+    {
+      "status": "TIMEOUT",
+      "error": "QUERY_TIMEOUT",
+      "latencyMs": 35165,
+      "chart": "bump",
+      "expectedRows": 15,
+      "exact": false
+    }
+  ],
+  "compact-response-first-pass": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 20214,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "REJECTED",
+      "error": "SQL_SECURITY_ERROR",
+      "latencyMs": 21905,
+      "chart": "combo",
+      "expectedRows": 12,
+      "exact": false
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "stacked-bar",
+      "latencyMs": 18617,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 17147,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "REJECTED",
+      "error": "SQL_SECURITY_ERROR",
+      "latencyMs": 22997,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "exact": false
+    },
+    {
+      "status": "QUERY_ERROR",
+      "error": "LLM_ERROR",
+      "latencyMs": 6436,
+      "chart": "bump",
+      "expectedRows": 15,
+      "exact": false
+    }
+  ],
+  "projection-and-grain-diagnostics": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 7718,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "QUERY_ERROR",
+      "error": "QUERY_ERROR",
+      "latencyMs": 4602,
+      "chart": "combo",
+      "expectedRows": 12,
+      "exact": false
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "stacked-bar",
+      "latencyMs": 7638,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 6295,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "funnel",
+      "latencyMs": 8506,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "rows": 5,
+      "exact": false
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "bump",
+      "latencyMs": 3563,
+      "chart": "bump",
+      "expectedRows": 15,
+      "rows": 165,
+      "exact": false
+    }
+  ],
+  "window-and-funnel-validation": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 7703,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "combo",
+      "latencyMs": 3720,
+      "chart": "combo",
+      "expectedRows": 12,
+      "rows": 12,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "stacked-bar",
+      "latencyMs": 7659,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 6900,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "funnel",
+      "latencyMs": 7900,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "rows": 4,
+      "exact": true
+    },
+    {
+      "status": "QUERY_ERROR",
+      "error": "LLM_ERROR",
+      "latencyMs": 24605,
+      "chart": "bump",
+      "expectedRows": 15,
+      "exact": false
+    }
+  ],
+  "annual-bump-validation": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 7868,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "combo",
+      "latencyMs": 3712,
+      "chart": "combo",
+      "expectedRows": 12,
+      "rows": 12,
+      "exact": true
+    },
+    {
+      "status": "REJECTED",
+      "error": "SQL_SECURITY_ERROR",
+      "latencyMs": 8285,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "exact": false
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 6953,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "funnel",
+      "latencyMs": 8351,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "rows": 4,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "bump",
+      "latencyMs": 3931,
+      "chart": "bump",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    }
+  ],
+  "numeric-year-repair": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 12288,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "combo",
+      "latencyMs": 4347,
+      "chart": "combo",
+      "expectedRows": 12,
+      "rows": 12,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "stacked-bar",
+      "latencyMs": 10205,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 8498,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "funnel",
+      "latencyMs": 9142,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "rows": 4,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "bump",
+      "latencyMs": 3795,
+      "chart": "bump",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    }
+  ],
+  "final-strict-gate": [
+    {
+      "status": "SUCCESS",
+      "chartHint": "pareto",
+      "latencyMs": 12658,
+      "chart": "pareto",
+      "expectedRows": 24,
+      "rows": 24,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "combo",
+      "latencyMs": 4205,
+      "chart": "combo",
+      "expectedRows": 12,
+      "rows": 12,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "stacked-bar",
+      "latencyMs": 9847,
+      "chart": "stacked-bar",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "table",
+      "latencyMs": 8437,
+      "chart": "bubble",
+      "expectedRows": 25,
+      "rows": 25,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "funnel",
+      "latencyMs": 8999,
+      "chart": "funnel",
+      "expectedRows": 4,
+      "rows": 4,
+      "exact": true
+    },
+    {
+      "status": "SUCCESS",
+      "chartHint": "bump",
+      "latencyMs": 3902,
+      "chart": "bump",
+      "expectedRows": 15,
+      "rows": 15,
+      "exact": true
+    }
+  ]
+}

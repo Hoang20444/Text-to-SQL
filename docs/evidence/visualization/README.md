@@ -85,6 +85,8 @@ Chrome kiểm lại 73 ca với bố cục mới. Kết quả SQL và tooltip c�
 
 ## Ollama với câu hỏi phức tạp
 
+[Lượt kiểm semantic mới nhất](ollama-semantic.md) đạt 6/6 trên PostgreSQL Chinook với Ollama local. Các ảnh, SQL đối chứng, ca lỗi trung gian và kết quả Chrome được lưu kèm.
+
 [Ma trận sáu ca và cách chạy lại](ollama-complex.md) đối chiếu alias, snapshot đầy đủ và dữ liệu biểu đồ. [Pareto nhiều bảng](ollama-complex/pareto.png) · [Cột chồng nhiều chiều](ollama-complex/stacked-bar.png) · [Bong bóng đã phóng vùng tập trung](ollama-complex/bubble-focus.png).
 
 ## Nhiều chuỗi và nhiều đơn vị

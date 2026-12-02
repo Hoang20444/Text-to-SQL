@@ -158,6 +158,7 @@ async function login() {
     }
     const rows = [];
     let columns = [];
+    let columnTypes = {};
     let complete = false;
     let truncated;
     let rowCount;
@@ -176,6 +177,9 @@ async function login() {
           throw Error("Result page " + page + ": " + result.status);
         const snapshot = await result.json();
         columns = snapshot.columns.map((column) => column.name);
+        columnTypes = Object.fromEntries(
+          snapshot.columns.map(({ name, dataType }) => [name, dataType]),
+        );
         truncated = snapshot.truncated;
         rowCount = snapshot.returnedRowCount;
         rows.push(...snapshot.rows);
@@ -184,11 +188,25 @@ async function login() {
       complete = !truncated && rows.length === rowCount;
     }
     const aliases = test.aliases;
-    const aliasesExact = aliases.every((alias) => columns.includes(alias));
+    const aliasesExact =
+      aliases.length === columns.length &&
+      aliases.every((alias) => columns.includes(alias));
+    const acceptedNumbers = new Set(["INTEGER", "BIGINT", "DECIMAL", "FLOAT"]);
+    const periodType =
+      test.chart === "combo" || test.chart === "bump"
+        ? columnTypes.period === "DATE"
+        : test.chart !== "stacked-bar" ||
+          acceptedNumbers.has(columnTypes.period);
+    const stageLabels = rows.map((row) => String(row.stage ?? "").trim());
+    const labelsValid =
+      test.chart !== "funnel" ||
+      (stageLabels.every(Boolean) && new Set(stageLabels).size === rows.length);
     const valuesColumns = columnAliases[test.chart] ?? aliases;
     const exact =
       complete &&
       aliasesExact &&
+      periodType &&
+      labelsValid &&
       JSON.stringify(normalize(rows, valuesColumns)) ===
         JSON.stringify(normalize(expected, valuesColumns));
     const item = {
@@ -199,6 +217,7 @@ async function login() {
       expectedRows: expected.length,
       oracle: exact ? expected : undefined,
       columns,
+      columnTypes,
       rows: rowCount,
       complete,
       aliasesExact,
@@ -208,6 +227,7 @@ async function login() {
     fs.writeFileSync(out, JSON.stringify(outcomes, null, 2) + "\n");
     console.log(JSON.stringify(item));
   }
+  if (outcomes.some((item) => !item.exact)) process.exitCode = 1;
 })().catch((error) => {
   console.error(error.message);
   process.exitCode = 1;

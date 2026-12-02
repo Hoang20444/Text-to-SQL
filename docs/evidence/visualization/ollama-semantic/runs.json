@@ -1,0 +1,648 @@
+[
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-a430e603-66de-40d8-90d5-536e255c93df",
+    "model": "qwen3:4b",
+    "chartHint": "pareto",
+    "latencyMs": 12658,
+    "generatedSql": "SELECT genre.name AS genre, SUM(invoice_line.unit_price * invoice_line.quantity) AS revenue FROM public.genre JOIN public.track ON public.track.genre_id = public.genre.genre_id JOIN public.invoice_line ON public.invoice_line.track_id = public.track.track_id GROUP BY genre.name ORDER BY revenue DESC",
+    "chart": "pareto",
+    "question": "Vẽ Pareto doanh số theo thể loại nhạc Chinook. Nối invoice_line với track qua track_id và genre qua genre_id. Với mỗi thể loại có giao dịch, trả genre (tên thể loại) và revenue (tổng unit_price * quantity), sắp theo revenue giảm dần. Lấy toàn bộ nhóm, không giới hạn.",
+    "expectedSql": "SELECT g.name AS genre, SUM(l.unit_price*l.quantity) AS revenue FROM invoice_line l JOIN track t ON t.track_id=l.track_id JOIN genre g ON g.genre_id=t.genre_id GROUP BY g.name ORDER BY revenue DESC",
+    "expectedRows": 24,
+    "oracle": [
+      {
+        "genre": "Rock",
+        "revenue": 826.65
+      },
+      {
+        "genre": "Latin",
+        "revenue": 382.14
+      },
+      {
+        "genre": "Metal",
+        "revenue": 261.36
+      },
+      {
+        "genre": "Alternative & Punk",
+        "revenue": 241.56
+      },
+      {
+        "genre": "TV Shows",
+        "revenue": 93.53
+      },
+      {
+        "genre": "Jazz",
+        "revenue": 79.2
+      },
+      {
+        "genre": "Blues",
+        "revenue": 60.39
+      },
+      {
+        "genre": "Drama",
+        "revenue": 57.71
+      },
+      {
+        "genre": "Classical",
+        "revenue": 40.59
+      },
+      {
+        "genre": "R&B/Soul",
+        "revenue": 40.59
+      },
+      {
+        "genre": "Sci Fi & Fantasy",
+        "revenue": 39.8
+      },
+      {
+        "genre": "Reggae",
+        "revenue": 29.7
+      },
+      {
+        "genre": "Pop",
+        "revenue": 27.72
+      },
+      {
+        "genre": "Soundtrack",
+        "revenue": 19.8
+      },
+      {
+        "genre": "Comedy",
+        "revenue": 17.91
+      },
+      {
+        "genre": "Hip Hop/Rap",
+        "revenue": 16.83
+      },
+      {
+        "genre": "Bossa Nova",
+        "revenue": 14.85
+      },
+      {
+        "genre": "Alternative",
+        "revenue": 13.86
+      },
+      {
+        "genre": "World",
+        "revenue": 12.87
+      },
+      {
+        "genre": "Science Fiction",
+        "revenue": 11.94
+      },
+      {
+        "genre": "Heavy Metal",
+        "revenue": 11.88
+      },
+      {
+        "genre": "Electronica/Dance",
+        "revenue": 11.88
+      },
+      {
+        "genre": "Easy Listening",
+        "revenue": 9.9
+      },
+      {
+        "genre": "Rock And Roll",
+        "revenue": 5.94
+      }
+    ],
+    "columns": [
+      "genre",
+      "revenue"
+    ],
+    "columnTypes": {
+      "genre": "STRING",
+      "revenue": "DECIMAL"
+    },
+    "rows": 24,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  },
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-76f6179f-eb80-4dcd-89fd-6f41bbf86388",
+    "model": "qwen3:4b",
+    "chartHint": "combo",
+    "latencyMs": 4205,
+    "generatedSql": "WITH period_data AS (SELECT CAST(DATE_TRUNC('MONTH', invoice_date) AS DATE) AS period, SUM(invoice.total) AS revenue FROM public.invoice WHERE invoice_date >= '2025-01-01' AND invoice_date < '2026-01-01' GROUP BY period), period_totals AS (SELECT period, SUM(revenue) OVER (ORDER BY period) AS running_revenue, revenue FROM period_data) SELECT period AS period, revenue AS revenue, running_revenue AS running_revenue FROM period_totals ORDER BY period",
+    "chart": "combo",
+    "question": "Chinook: từ bảng invoice, lấy doanh số hóa đơn từng tháng năm 2025 và doanh số lũy kế từ đầu năm. Dùng hai bước: nhóm SUM(total) theo ngày đầu tháng trước, rồi SUM của doanh số tháng OVER theo thứ tự tháng. Trả period kiểu date, revenue và running_revenue. Vẽ cột kết hợp đường, cột revenue và đường running_revenue.",
+    "expectedSql": "WITH totals AS (SELECT date_trunc('month',invoice_date)::date AS period,SUM(total) AS revenue FROM invoice WHERE invoice_date>=DATE '2025-01-01' AND invoice_date<DATE '2026-01-01' GROUP BY 1) SELECT period,revenue,SUM(revenue) OVER (ORDER BY period) AS running_revenue FROM totals ORDER BY period",
+    "expectedRows": 12,
+    "oracle": [
+      {
+        "period": "2025-01-01",
+        "revenue": 37.62,
+        "running_revenue": 37.62
+      },
+      {
+        "period": "2025-02-01",
+        "revenue": 27.72,
+        "running_revenue": 65.34
+      },
+      {
+        "period": "2025-03-01",
+        "revenue": 37.62,
+        "running_revenue": 102.96
+      },
+      {
+        "period": "2025-04-01",
+        "revenue": 33.66,
+        "running_revenue": 136.62
+      },
+      {
+        "period": "2025-05-01",
+        "revenue": 37.62,
+        "running_revenue": 174.24
+      },
+      {
+        "period": "2025-06-01",
+        "revenue": 37.62,
+        "running_revenue": 211.86
+      },
+      {
+        "period": "2025-07-01",
+        "revenue": 37.62,
+        "running_revenue": 249.48
+      },
+      {
+        "period": "2025-08-01",
+        "revenue": 37.62,
+        "running_revenue": 287.1
+      },
+      {
+        "period": "2025-09-01",
+        "revenue": 37.62,
+        "running_revenue": 324.72
+      },
+      {
+        "period": "2025-10-01",
+        "revenue": 37.62,
+        "running_revenue": 362.34
+      },
+      {
+        "period": "2025-11-01",
+        "revenue": 49.62,
+        "running_revenue": 411.96
+      },
+      {
+        "period": "2025-12-01",
+        "revenue": 38.62,
+        "running_revenue": 450.58
+      }
+    ],
+    "columns": [
+      "period",
+      "revenue",
+      "running_revenue"
+    ],
+    "columnTypes": {
+      "period": "DATE",
+      "revenue": "DECIMAL",
+      "running_revenue": "DECIMAL"
+    },
+    "rows": 12,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  },
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-0da82c63-f0fc-434e-b331-2bc8d8f0588f",
+    "model": "qwen3:4b",
+    "chartHint": "stacked-bar",
+    "latencyMs": 9847,
+    "generatedSql": "SELECT EXTRACT(YEAR FROM invoice.invoice_date) AS period, customer.country AS country, SUM(invoice.total) AS revenue FROM public.invoice JOIN public.customer ON invoice.customer_id = customer.customer_id WHERE customer.country IN ('USA', 'Canada', 'France') GROUP BY period, country ORDER BY period, country",
+    "chart": "stacked-bar",
+    "question": "Trong Chinook, nối invoice và customer theo customer_id. Với khách hàng trong 'USA', 'Canada', 'France', tính tổng invoice.total theo năm hóa đơn và quốc gia của khách hàng. Trả period (năm dạng số), country (customer.country) và revenue. Giữ tất cả cặp năm/quốc gia có giao dịch. Vẽ biểu đồ cột chồng với country là nhóm.",
+    "expectedSql": "SELECT EXTRACT(YEAR FROM i.invoice_date)::int AS period,c.country,SUM(i.total) AS revenue FROM invoice i JOIN customer c ON c.customer_id=i.customer_id WHERE c.country IN ('USA','Canada','France') GROUP BY 1,2",
+    "expectedRows": 15,
+    "oracle": [
+      {
+        "period": 2022,
+        "country": "USA",
+        "revenue": 102.98
+      },
+      {
+        "period": 2022,
+        "country": "France",
+        "revenue": 39.6
+      },
+      {
+        "period": 2025,
+        "country": "France",
+        "revenue": 40.59
+      },
+      {
+        "period": 2023,
+        "country": "Canada",
+        "revenue": 55.44
+      },
+      {
+        "period": 2025,
+        "country": "USA",
+        "revenue": 85.14
+      },
+      {
+        "period": 2022,
+        "country": "Canada",
+        "revenue": 76.26
+      },
+      {
+        "period": 2021,
+        "country": "USA",
+        "revenue": 103.95
+      },
+      {
+        "period": 2023,
+        "country": "France",
+        "revenue": 42.61
+      },
+      {
+        "period": 2025,
+        "country": "Canada",
+        "revenue": 72.27
+      },
+      {
+        "period": 2021,
+        "country": "Canada",
+        "revenue": 57.42
+      },
+      {
+        "period": 2024,
+        "country": "USA",
+        "revenue": 127.98
+      },
+      {
+        "period": 2023,
+        "country": "USA",
+        "revenue": 103.01
+      },
+      {
+        "period": 2021,
+        "country": "France",
+        "revenue": 35.64
+      },
+      {
+        "period": 2024,
+        "country": "France",
+        "revenue": 36.66
+      },
+      {
+        "period": 2024,
+        "country": "Canada",
+        "revenue": 42.57
+      }
+    ],
+    "columns": [
+      "period",
+      "country",
+      "revenue"
+    ],
+    "columnTypes": {
+      "period": "DECIMAL",
+      "country": "STRING",
+      "revenue": "DECIMAL"
+    },
+    "rows": 15,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  },
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-c65dda5d-1bb5-4553-9059-12cd4ed42830",
+    "model": "qwen3:4b",
+    "chartHint": "table",
+    "latencyMs": 8437,
+    "generatedSql": "SELECT genre.name AS genre, AVG(track.milliseconds) AS avg_ms, AVG(track.bytes) AS avg_bytes, COUNT(track.track_id) AS track_count FROM public.genre JOIN public.track ON genre.genre_id = track.genre_id GROUP BY genre.name",
+    "chart": "bubble",
+    "question": "Thống kê từng thể loại nhạc trong Chinook từ track nối genre theo genre_id. Mỗi thể loại có bài chứa dung lượng: tính AVG(milliseconds) và AVG(bytes) trên các bài có bytes, kèm COUNT(*) trên cùng tập. Trả genre, avg_ms, avg_bytes, track_count. Vẽ biểu đồ bong bóng: avg_ms trục X, avg_bytes trục Y, độ lớn theo track_count, nhãn genre.",
+    "expectedSql": "SELECT g.name AS genre, AVG(t.milliseconds) AS avg_ms, AVG(t.bytes) AS avg_bytes, COUNT(*) AS track_count FROM track t JOIN genre g ON g.genre_id=t.genre_id WHERE t.bytes IS NOT NULL GROUP BY g.name",
+    "expectedRows": 25,
+    "oracle": [
+      {
+        "genre": "Heavy Metal",
+        "avg_ms": 297452.9285714286,
+        "avg_bytes": 9474752.142857144,
+        "track_count": 28
+      },
+      {
+        "genre": "TV Shows",
+        "avg_ms": 2145041.0215053763,
+        "avg_bytes": 340261677.7311828,
+        "track_count": 93
+      },
+      {
+        "genre": "Latin",
+        "avg_ms": 232859.26252158894,
+        "avg_bytes": 7710588.575129534,
+        "track_count": 579
+      },
+      {
+        "genre": "Electronica/Dance",
+        "avg_ms": 302985.8,
+        "avg_bytes": 10691926.466666667,
+        "track_count": 30
+      },
+      {
+        "genre": "R&B/Soul",
+        "avg_ms": 220066.8524590164,
+        "avg_bytes": 6575925.868852459,
+        "track_count": 61
+      },
+      {
+        "genre": "Opera",
+        "avg_ms": 174813,
+        "avg_bytes": 2861468,
+        "track_count": 1
+      },
+      {
+        "genre": "Comedy",
+        "avg_ms": 1585263.705882353,
+        "avg_bytes": 316904465.7647059,
+        "track_count": 17
+      },
+      {
+        "genre": "Classical",
+        "avg_ms": 293867.5675675676,
+        "avg_bytes": 5220906.513513514,
+        "track_count": 74
+      },
+      {
+        "genre": "Pop",
+        "avg_ms": 229034.10416666666,
+        "avg_bytes": 4745668.020833333,
+        "track_count": 48
+      },
+      {
+        "genre": "Easy Listening",
+        "avg_ms": 189164.20833333334,
+        "avg_bytes": 6160517.833333333,
+        "track_count": 24
+      },
+      {
+        "genre": "Alternative",
+        "avg_ms": 264058.525,
+        "avg_bytes": 5883473.6,
+        "track_count": 40
+      },
+      {
+        "genre": "Drama",
+        "avg_ms": 2575283.78125,
+        "avg_bytes": 506946966.765625,
+        "track_count": 64
+      },
+      {
+        "genre": "Sci Fi & Fantasy",
+        "avg_ms": 2911783.0384615385,
+        "avg_bytes": 532930426.15384614,
+        "track_count": 26
+      },
+      {
+        "genre": "Rock",
+        "avg_ms": 283910.0431765613,
+        "avg_bytes": 9007374.267540477,
+        "track_count": 1297
+      },
+      {
+        "genre": "World",
+        "avg_ms": 224923.82142857142,
+        "avg_bytes": 7129266.571428572,
+        "track_count": 28
+      },
+      {
+        "genre": "Reggae",
+        "avg_ms": 247177.75862068965,
+        "avg_bytes": 8237493.24137931,
+        "track_count": 58
+      },
+      {
+        "genre": "Blues",
+        "avg_ms": 270359.77777777775,
+        "avg_bytes": 8625575.629629629,
+        "track_count": 81
+      },
+      {
+        "genre": "Rock And Roll",
+        "avg_ms": 134643.5,
+        "avg_bytes": 2123262.25,
+        "track_count": 12
+      },
+      {
+        "genre": "Alternative & Punk",
+        "avg_ms": 234353.84939759035,
+        "avg_bytes": 7691002.942771085,
+        "track_count": 332
+      },
+      {
+        "genre": "Metal",
+        "avg_ms": 309749.4438502674,
+        "avg_bytes": 9234573.256684491,
+        "track_count": 374
+      },
+      {
+        "genre": "Soundtrack",
+        "avg_ms": 244370.88372093023,
+        "avg_bytes": 8090771.837209302,
+        "track_count": 43
+      },
+      {
+        "genre": "Bossa Nova",
+        "avg_ms": 219590,
+        "avg_bytes": 7239057,
+        "track_count": 15
+      },
+      {
+        "genre": "Science Fiction",
+        "avg_ms": 2625549.076923077,
+        "avg_bytes": 507078984.15384614,
+        "track_count": 13
+      },
+      {
+        "genre": "Hip Hop/Rap",
+        "avg_ms": 178176.2857142857,
+        "avg_bytes": 6534717.485714286,
+        "track_count": 35
+      },
+      {
+        "genre": "Jazz",
+        "avg_ms": 291755.3769230769,
+        "avg_bytes": 9488136.546153845,
+        "track_count": 130
+      }
+    ],
+    "columns": [
+      "genre",
+      "avg_ms",
+      "avg_bytes",
+      "track_count"
+    ],
+    "columnTypes": {
+      "genre": "STRING",
+      "avg_ms": "DECIMAL",
+      "avg_bytes": "DECIMAL",
+      "track_count": "BIGINT"
+    },
+    "rows": 25,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  },
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-75716c08-fd78-4887-bbcc-acced8936491",
+    "model": "qwen3:4b",
+    "chartHint": "funnel",
+    "latencyMs": 8999,
+    "generatedSql": "WITH customer_invoice_counts AS (SELECT customer_id, COUNT(*) AS event_count FROM public.invoice GROUP BY customer_id), threshold_stages AS (SELECT 0 AS stage, 0 AS stage_order, COUNT(*) AS customers FROM customer_invoice_counts UNION ALL SELECT 1, 2, COUNT(*) FROM customer_invoice_counts WHERE event_count >= 2 UNION ALL SELECT 2, 5, COUNT(*) FROM customer_invoice_counts WHERE event_count >= 5 UNION ALL SELECT 3, 7, COUNT(*) FROM customer_invoice_counts WHERE event_count >= 7 UNION ALL SELECT 4, 8, COUNT(*) FROM customer_invoice_counts WHERE event_count >= 8) SELECT stage, stage_order, customers FROM threshold_stages WHERE stage_order IN (2, 5, 7, 8) ORDER BY stage",
+    "chart": "funnel",
+    "question": "Dựng phễu mua lại Chinook từ invoice. Đếm số hóa đơn riêng cho mỗi customer_id, rồi đếm số khách đã đạt ít nhất 2, 5, 7, 8 hóa đơn. Cùng một nhóm khách, theo đúng thứ tự ngưỡng tăng dần. Mỗi dòng là một ngưỡng: stage là nhãn, stage_order là số ngưỡng, customers là số khách. Trả đủ 4 bước kể cả số 0.",
+    "expectedSql": "WITH counts AS(SELECT customer_id,COUNT(*) AS orders FROM invoice GROUP BY customer_id) SELECT v.stage_order, COUNT(c.orders) AS customers FROM (VALUES(2),(5),(7),(8)) v(stage_order) LEFT JOIN counts c ON c.orders>=v.stage_order GROUP BY 1",
+    "expectedRows": 4,
+    "oracle": [
+      {
+        "stage_order": 2,
+        "customers": 59
+      },
+      {
+        "stage_order": 8,
+        "customers": 0
+      },
+      {
+        "stage_order": 7,
+        "customers": 58
+      },
+      {
+        "stage_order": 5,
+        "customers": 59
+      }
+    ],
+    "columns": [
+      "stage",
+      "stage_order",
+      "customers"
+    ],
+    "columnTypes": {
+      "stage": "INTEGER",
+      "stage_order": "INTEGER",
+      "customers": "BIGINT"
+    },
+    "rows": 4,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  },
+  {
+    "status": "SUCCESS",
+    "http": 201,
+    "queryId": "qry-5592cc9e-4f0a-4757-ac3d-c9619b6c4059",
+    "model": "qwen3:4b",
+    "chartHint": "bump",
+    "latencyMs": 3902,
+    "generatedSql": "WITH yearly_sales AS (SELECT CAST(DATE_TRUNC('year', invoice_date) AS DATE) AS period, billing_country, SUM(total) AS revenue FROM public.invoice WHERE billing_country IN ('Canada', 'France', 'USA') GROUP BY 1, 2) SELECT period, billing_country AS country, revenue FROM yearly_sales",
+    "chart": "bump",
+    "question": "Chinook: sóng thay đổi thứ hạng của 'USA', 'Canada', 'France' theo doanh số từng năm. Trả tất cả tổng invoice.total theo từng năm và billing_country của ba quốc gia đó. Trả period là kiểu date (ngày 01/01 của năm tính theo invoice_date), country và revenue. Dùng bump chart, mỗi năm xếp hạng ba nước theo doanh số.",
+    "expectedSql": "SELECT date_trunc('year',invoice_date)::date AS period,billing_country AS country,SUM(total) AS revenue FROM invoice WHERE billing_country IN ('USA','Canada','France') GROUP BY 1,2",
+    "expectedRows": 15,
+    "oracle": [
+      {
+        "period": "2022-01-01",
+        "country": "France",
+        "revenue": 39.6
+      },
+      {
+        "period": "2025-01-01",
+        "country": "France",
+        "revenue": 40.59
+      },
+      {
+        "period": "2021-01-01",
+        "country": "USA",
+        "revenue": 103.95
+      },
+      {
+        "period": "2025-01-01",
+        "country": "Canada",
+        "revenue": 72.27
+      },
+      {
+        "period": "2025-01-01",
+        "country": "USA",
+        "revenue": 85.14
+      },
+      {
+        "period": "2023-01-01",
+        "country": "Canada",
+        "revenue": 55.44
+      },
+      {
+        "period": "2024-01-01",
+        "country": "France",
+        "revenue": 36.66
+      },
+      {
+        "period": "2023-01-01",
+        "country": "USA",
+        "revenue": 103.01
+      },
+      {
+        "period": "2021-01-01",
+        "country": "Canada",
+        "revenue": 57.42
+      },
+      {
+        "period": "2021-01-01",
+        "country": "France",
+        "revenue": 35.64
+      },
+      {
+        "period": "2022-01-01",
+        "country": "USA",
+        "revenue": 102.98
+      },
+      {
+        "period": "2022-01-01",
+        "country": "Canada",
+        "revenue": 76.26
+      },
+      {
+        "period": "2024-01-01",
+        "country": "USA",
+        "revenue": 127.98
+      },
+      {
+        "period": "2023-01-01",
+        "country": "France",
+        "revenue": 42.61
+      },
+      {
+        "period": "2024-01-01",
+        "country": "Canada",
+        "revenue": 42.57
+      }
+    ],
+    "columns": [
+      "period",
+      "country",
+      "revenue"
+    ],
+    "columnTypes": {
+      "period": "DATE",
+      "country": "STRING",
+      "revenue": "DECIMAL"
+    },
+    "rows": 15,
+    "complete": true,
+    "aliasesExact": true,
+    "exact": true
+  }
+]

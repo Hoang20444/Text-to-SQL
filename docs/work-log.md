@@ -249,3 +249,11 @@ Commit `feat(report): compare closed months using governed KPI snapshots`.
 
 - Điều tra biến động trong báo cáo tháng hiện có. Giữ nguyên KPI, phiên bản, chiều thời gian và múi giờ. Dùng endpoint báo cáo hiện có chạy riêng kỳ trước, kiểm hai kỳ đã kết thúc và dùng phép trừ thập phân chính xác. Chỉ xếp hạng nhóm khi công thức có tính cộng được đã xác định và các nhóm cộng khớp tổng ở cả hai kỳ. Lưu liên kết so sánh và mở SQL của từng kỳ.
 - PASS 24 test liên quan, typecheck và Chrome OIDC với SQL Server Chinook. Tháng 2 so tháng 1/2025 giảm 9,90 USD. Canada giảm 11,88 USD và đã đối chiếu bằng SQL độc lập. Chrome kiểm VI desktop, EN 390 px, bàn phím và tải lại snapshot. Chưa thẩm định bản ngữ. Lưu hai ảnh trong docs/evidence/visualization.
+
+## 2026-12-02 21:53 UTC+07 · AI và QA biểu đồ · module/analytics-report-and-charts
+
+Commit `fix(ai): validate and complete complex chart query projections`.
+
+- Nâng các hạng mục sinh SQL và ChartSpec đã triển khai từ Sprint 2–4. Ollama dùng phản hồi có cấu trúc gọn cho Combo, phễu và Bump khi yêu cầu đủ rõ. Kiểm alias của SELECT ngoài và tham chiếu qua CTE. Khôi phục cột đã tồn tại qua bước cửa sổ, kiểm các ngưỡng phễu và chuẩn hóa đầu ra năm khi điều kiện đã rõ. Sửa cú pháp tối đa một lần và kiểm lại toàn bộ. Java giữ quyền quyết định thực thi và giữ các giới hạn hiện hành.
+- PASS 569 test AI/profile, 282 test frontend, build và 73 ca Chrome gallery với 22/22 tooltip từ SQL. Trong lượt cuối, sáu câu Ollama qwen3:4b đều khớp SQL độc lập tới toàn bộ snapshot và đều tự mở đúng biểu đồ trên Chrome. Trung vị API của lượt đầu và cuối lần lượt 31,93 và 8,72 giây với ngân sách 35 giây. Lưu các lượt chưa đạt và ảnh của lượt đạt.
+- Phép kiểm câu hỏi tự do chạy PostgreSQL Chinook và chỉ dùng Ollama local. Ca bong bóng do frontend ánh xạ từ yêu cầu và các cột thật. Phễu vẫn yêu cầu xác nhận cùng cohort. Kiểm KPI semantic riêng đã chạy trên ba engine. Không thay đổi file Java trong đợt này. Xem docs/evidence/visualization/ollama-semantic.md.

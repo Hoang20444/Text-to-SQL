@@ -20,6 +20,10 @@ const shapes = {
   funnel: ["funnel"],
   bump: ["line", "line", "line"],
 };
+assert.deepEqual(
+  spec.map((item) => item.chart).sort(),
+  Object.keys(shapes).sort(),
+);
 
 const numericSet = (values) =>
   values
@@ -152,7 +156,16 @@ function compareMarks(record, series, axis) {
     page.setDefaultTimeout(15000);
     let loggedIn = false;
     const audit = [];
-    for (const record of spec.filter((entry) => entry.exact)) {
+    for (const record of spec) {
+      if (!record.exact) {
+        audit.push({
+          chart: record.chart,
+          rendered: false,
+          reason:
+            record.error || "SQL snapshot did not match independent values",
+        });
+        continue;
+      }
       const route =
         "/query/" + encodeURIComponent(record.queryId) + "/visualization";
       await page.goto(base + route);
@@ -339,6 +352,11 @@ function compareMarks(record, series, axis) {
       JSON.stringify(audit, null, 2) + "\n",
     );
     console.log(JSON.stringify(audit));
+    if (
+      !audit.length ||
+      audit.some((item) => !item.valuesVerified || !item.autoType)
+    )
+      process.exitCode = 1;
   } finally {
     await browser.close();
   }
