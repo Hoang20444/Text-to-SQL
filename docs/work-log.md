@@ -53,3 +53,33 @@ Commit `feat(frontend): connect sprint 7 evaluation, history and monitoring`.
 - Kế thừa ba màn từ `toannnnq1424/text-to-sql`. Đánh giá có tiến độ, điểm theo engine, SQL thực tế và SQL tham chiếu. Lịch sử có dấu hiệu lệch phiên bản, tìm kiếm/lọc và tab audit ADMIN. Monitoring nối thống kê Java, service probes và sự kiện gần đây.
 - Nối phần Java Hoàng còn thiếu bằng việc dùng lại bộ điều phối evaluation, Store và QueryService. Dùng corpus đã có sẵn trong nhánh Hoàng. Không thêm source fork hoặc bộ corpus khác. Wren Engine vẫn chỉ là dependency gián tiếp của pipeline AI hiện có.
 - PASS build, 102 test FE và 32 test Java về truy vấn/phân quyền. Smoke của endpoint evaluation mới được kiểm riêng.
+
+## 2026-12-02 13:29 UTC+07 · Sprint 8 · Frontend · module/hoang-sprint-07-08
+
+Commit `feat(frontend): compare evaluation runs and harden result presentation`.
+
+- T-8.1.3 lọc theo nhóm phân tích, từ chối và hỏi nối tiếp. So sánh hai run đã kết thúc từ cùng bộ câu hỏi và dataset, thông báo khi revision khác.
+- T-8.2.3 kiểm độ chính xác số dạng chuỗi, NULL, dữ liệu lớn, copy giá trị dài và snapshot trống/không còn. T-8.3.1 bổ sung Việt/Anh cho màn so sánh, kết quả, thông báo lỗi và bộ lọc dùng chung.
+- PASS 104 test frontend và build trong worktree Sprint 7–8. Chất lượng bản dịch chưa được người bản ngữ thẩm định, chưa khẳng định đã kiểm thủ công mọi trang tại mọi kích thước.
+
+## 2026-12-02 13:34 UTC+07 · Sprint 8 · Java integration · module/hoang-sprint-08-release
+
+Commit `fix(backend): resolve qualified metric columns through query aliases`.
+
+- Nghiệm thu Sprint 8 phát hiện truy vấn metric Chinook qua Workbench lỗi PostgreSQL 42P01 khi công thức dùng cột có schema. Dùng lại patch đã viết trong đợt port trước, ràng buộc đúng table/alias ngay trên AST của JSqlParser. Giữ deny khi namespace hoặc bảng khác.
+- PASS 37 test Java với PostgreSQL, MySQL và SQL Server. Đây là phần nối và chứng thực luồng FE từ Sprint 3, không mở thêm chức năng ngoài backlog.
+
+## 2026-12-02 13:34 UTC+07 · Sprint 8 · FE kiểm chứng tích hợp · module/hoang-sprint-08-release
+
+Commit `fix(frontend): localize selector controls and record release checks`.
+
+- Địa phương hóa điều khiển selector dùng chung, tên trợ năng và phân trang với hai catalog hiện có.
+- PASS Chrome OIDC và so sánh hai run PostgreSQL có dữ liệu thật, lọc nhóm từ chối, kiểm desktop 1440 px và mobile 390 px (không tràn ngang document). Hai run Chinook core ghi 48/48 ở chế độ deterministic.
+- Sprint 5 PASS browser CSV 2 dòng → dataset mới, SQL Import có kiểm tra → 2 dòng, và VIEWER thấy đúng giao diện chỉ đọc ở 390 px. Sprint 6 kiểm thử API tích hợp bằng các kho thật ở ba engine. Phép đo chưa đại diện cho chất lượng Ollama, độ phủ toàn bộ viewport hay kiểm bản dịch bởi người bản ngữ.
+
+## 2026-12-02 13:35 UTC+07 · Sprint 8 · FE · module/hoang-sprint-08-release
+
+Commit `fix(frontend): preserve the localized selector search label`.
+
+- Dùng khóa ngắn của selector để giữ tên trợ năng tiếng Việt mà kiểm thử điều hướng đang dùng. Tiếng Anh đọc cùng giá trị bản dịch.
+- Kiểm thử trên server local đã xác nhận 24 nhóm metric trên từng engine. Màn compare tiếp tục đọc các run đã persist, UI ở 390 px không tràn ngang document.

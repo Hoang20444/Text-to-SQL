@@ -18,6 +18,36 @@ import {
   type WarehouseSelection,
 } from "./warehouseSelection";
 const en: Record<string, string> = {
+  "Trang sau": "Next page",
+  "Trang trước": "Previous page",
+  Trang: "Page",
+  "Không tìm thấy dữ liệu.": "No matching data.",
+  "Danh sách": "Options for",
+  "Tìm theo tên…": "Search by name…",
+  "Chọn một mục": "Select an item",
+  "Xem trạng thái truy vấn": "View query status",
+  "Đăng nhập lại": "Sign in again",
+  "Có lỗi khi tải dữ liệu.": "Could not load data.",
+  "Thử thay đổi bộ lọc hoặc chọn một dataset khác.":
+    "Try changing the filters or selecting another dataset.",
+  "Đã sao chép": "Copied",
+  "Tìm trong kết quả": "Search results",
+  "Tìm kiếm trong kết quả…": "Search within results…",
+  "Dữ liệu kết quả": "Result data",
+  "Không có dòng dữ liệu": "No result rows",
+  "Truy vấn không trả về dòng nào hoặc bộ lọc không có kết quả.":
+    "The query returned no rows or none matched the filter.",
+  Tìm: "Search",
+  "Đang tải…": "Downloading…",
+  "Sao chép dòng": "Copy row",
+  "Nhấn để sao chép": "Click to copy",
+  "Nhấn vào ô để sao chép giá trị gốc.":
+    "Select a cell to copy its original value.",
+  "Kéo ngang để xem thêm cột dữ liệu.": "Scroll horizontally for more columns.",
+  "Kết quả đã được giới hạn.": "The results were truncated.",
+  "Số dòng trong snapshot": "Rows in snapshot",
+  "CSV chỉ bao gồm snapshot này, không phải toàn bộ warehouse.":
+    "The CSV includes the rows in this snapshot.",
   "Không thể hoàn tất đăng nhập OIDC. Kiểm tra cấu hình và thử lại.":
     "Could not complete sign-in. Check the OIDC configuration and retry.",
   "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.":

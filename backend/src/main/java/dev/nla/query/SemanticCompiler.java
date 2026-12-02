@@ -13,6 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import net.sf.jsqlparser.JSQLParserException;
+import net.sf.jsqlparser.expression.ExpressionVisitorAdapter;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
+import net.sf.jsqlparser.schema.Column;
+import net.sf.jsqlparser.schema.Table;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -137,7 +142,10 @@ public final class SemanticCompiler {
       where.add(predicate(column(filterDimensions.get(i), aliases), filters.get(i)));
     for (var metric : metrics)
       select.add(
-          "(" + Json.str(metric, "expression") + ") AS " + quote.apply(Json.str(metric, "name")));
+          "("
+              + bindMetric(Json.str(metric, "expression"), base, aliases.get(base))
+              + ") AS "
+              + quote.apply(Json.str(metric, "name")));
 
     StringBuilder sql = new StringBuilder("SELECT ").append(String.join(", ", select));
     sql.append(" FROM ").append(table(base, aliases));
@@ -157,6 +165,53 @@ public final class SemanticCompiler {
         metrics.stream().map(m -> Json.str(m, "name")).toList(),
         dimensions.stream().map(d -> Json.str(d, "name")).toList(),
         List.copyOf(usedRelations.values()));
+  }
+
+  /** A FROM alias hides the physical qualifier, including schema-qualified metric formulas. */
+  private String bindMetric(String formula, String base, String alias) {
+    String schema = base.substring(0, base.indexOf('.'));
+    try {
+      var expression =
+          CCJSqlParserUtil.parseExpression(
+              formula,
+              false,
+              parser -> parser.withSquareBracketQuotation(engine.equals("SQL_SERVER")));
+      expression.accept(
+          new ExpressionVisitorAdapter<Void>() {
+            @Override
+            public <S> Void visit(Column column, S context) {
+              var table = column.getTable();
+              if (table != null) {
+                String qualifiedSchema = unquote(table.getSchemaName());
+                if (!unquote(table.getName()).equals(alias)
+                    || (!qualifiedSchema.isEmpty() && !qualifiedSchema.equals(schema))
+                    || (table.getDatabase() != null && !table.getDatabase().toString().isBlank())) {
+                  throw rejected("Công thức metric tham chiếu ngoài bảng gốc.");
+                }
+                if (!qualifiedSchema.isEmpty()) {
+                  column.setTable(new Table(quote.apply(alias)));
+                }
+              }
+              return null;
+            }
+          },
+          null);
+      return expression.toString();
+    } catch (JSQLParserException error) {
+      throw rejected("Không phân tích được công thức metric.");
+    }
+  }
+
+  private static String unquote(String name) {
+    if (name == null) return "";
+    if (name.startsWith("[") && name.endsWith("]"))
+      return name.substring(1, name.length() - 1).replace("]]", "]");
+    if ((name.startsWith("\"") && name.endsWith("\""))
+        || (name.startsWith("`") && name.endsWith("`"))) {
+      String delimiter = name.substring(0, 1);
+      return name.substring(1, name.length() - 1).replace(delimiter + delimiter, delimiter);
+    }
+    return name;
   }
 
   private String column(Map<String, Object> dimension, Map<String, String> aliases) {

@@ -46,6 +46,7 @@ import {
   useListState,
 } from "../components/ui";
 import { ResultTable } from "../components/ResultTable";
+import { EvaluationComparison } from "../components/EvaluationComparison";
 export function EvaluationPage() {
   const c = useWarehouse();
   const english = useLocale().locale === "en";
@@ -463,6 +464,14 @@ function EvaluationContent() {
             ))}
           </select>
         </Field>
+        <Field label={label("Nhóm câu hỏi", "Case category")}>
+          <select name="kind" defaultValue={String(list.params.kind || "")}>
+            <option value="">{label("Tất cả", "All")}</option>
+            <option value="ANALYSIS">{label("Phân tích", "Analysis")}</option>
+            <option value="REFUSAL">{label("Từ chối", "Refusal")}</option>
+            <option value="FOLLOW_UP">{label("Nối tiếp", "Follow-up")}</option>
+          </select>
+        </Field>
         <Field label={label("Độ khó", "Difficulty")}>
           <select
             name="difficulty"
@@ -475,6 +484,12 @@ function EvaluationContent() {
           </select>
         </Field>
       </Filters>
+      {selectedRun.data && (
+        <EvaluationComparison
+          key={selectedRun.data.runId}
+          current={selectedRun.data}
+        />
+      )}
       <Card
         title={label("Kết quả đánh giá", "Evaluation results")}
         icon={<BarChart3 size={23} />}
