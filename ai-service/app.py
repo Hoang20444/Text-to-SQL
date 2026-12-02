@@ -27,6 +27,7 @@ from candidate_validation import (
     explicit_physical_aggregate_intent,
     validate_aggregation,
 )
+from chart_intent import requested_chart_contract
 from context_index import get_schema_index, normalize_text, overlap_score
 from inference_admission import InferenceUnavailable, admission_snapshot, inference_slot
 from model_provider import (
@@ -345,6 +346,16 @@ class TextToSqlModelClient(Protocol):
 
 
 def provider_system_message(request: Input) -> str:
+    requested = requested_chart_contract(request.question)
+    chart_instructions = (
+        ["Requested chart: " + requested[0] + ". " + requested[1]]
+        if requested
+        else [
+            "Prefer number for a scalar, bar or column for a category comparison, line for "
+            "time, and table for raw rows. Use pie/donut only for parts of a whole. "
+            "Suggest advanced charts only if the question and result support them."
+        ]
+    )
     return " ".join(
         [
             "Return exactly one JSON object matching the provided response schema.",
@@ -359,15 +370,10 @@ def provider_system_message(request: Input) -> str:
             "displayed. Do not combine different entities sharing the same name or add "
             "unrequested SELECT columns merely to order by the key.",
             "Allowed chart types: " + ", ".join(CHART_TYPES) + ".",
-            "Prefer number for a scalar, bar or column for a category comparison, line for "
-            "time, and table for raw rows. Use pie/donut only for parts of a whole. "
-            "Suggest advanced charts only if the question and result support them.",
-            "Chart x, group, order, and series.column are exact SELECT output aliases. "
-            "Scatter uses numeric x and y; bubble adds size. Heatmap and bump require a "
-            "separate group; heatmap measure and bump rank are each one series. "
-            "Histogram consumes raw numeric observations; return one observation per row, one series without x, and optionally bins. Box consumes raw observations by group. "
-            "Funnel/waterfall require a separate numeric order. Candlestick needs time x "
-            "and open, high, low, close series in that order; combo uses bar then line.",
+            *chart_instructions,
+            "Use an explicit result alias exactly as requested, without renaming it or adding a suffix. "
+            "Chart x, group, order and series.column must match outer SELECT output names exactly. "
+            "Preserve the requested grain, filters and measures before suggesting a chart.",
             "Keep original selected dimension names unless requested. Do not add, rename, "
             "filter, or aggregate SQL outputs merely to satisfy a chart hint; choose table if unsure.",
             "Give every selected aggregate/expression an explicit AS output alias. For a row count, write COUNT(*) AS record_count. Chart series.column and x must exactly match selected output aliases; never reference an alias absent from the SQL.",
