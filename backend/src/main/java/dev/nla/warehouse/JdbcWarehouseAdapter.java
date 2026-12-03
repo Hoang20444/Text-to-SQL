@@ -8,6 +8,7 @@ import java.util.*;
 public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
   protected final boolean tls;
   private final String mysqlRsaPublicKey;
+  private Map<String, String> hostRoutes = Map.of();
 
   protected JdbcWarehouseAdapter(boolean tls) {
     this(tls, "");
@@ -17,6 +18,21 @@ public abstract class JdbcWarehouseAdapter implements WarehouseAdapter {
   protected JdbcWarehouseAdapter(boolean tls, String mysqlRsaPublicKey) {
     this.tls = tls;
     this.mysqlRsaPublicKey = mysqlRsaPublicKey == null ? "" : mysqlRsaPublicKey;
+  }
+
+  /**
+   * Deployment routes from a registered host to the address this process can reach (T-8.3.2). In
+   * Docker Compose the backend container reaches warehouses published on the host's 127.0.0.1
+   * through host.docker.internal. The allowlist is still checked against the registered host.
+   */
+  void routeHosts(Map<String, String> routes) {
+    hostRoutes = Map.copyOf(routes);
+  }
+
+  /** The host to open a connection to: the registered host, or its configured route. */
+  protected String host(Map<String, Object> w) {
+    String registered = Json.str(w, "host");
+    return hostRoutes.getOrDefault(registered, registered);
   }
 
   protected abstract String jdbcUrl(Map<String, Object> w);
