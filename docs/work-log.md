@@ -2,7 +2,7 @@
 
 ## 2026-12-03 09:55 UTC+07 · Sprint 8 · Backend · feat/sprint8-be
 
-Commit `[T-8.x] docs: record sprint 8 backend work` trên nhánh `feat/sprint8-be`.
+Commit `[T-8.3.2] docs: document docker compose run and record sprint 8 backend work` trên nhánh `feat/sprint8-be`.
 
 - T-8.1.2: `GET /api/v1/evaluation/runs/compare?baseRunId=&targetRunId=` (ADMIN) so sánh hai run đã lưu cùng suite: delta/trend từng metric, đếm case IMPROVED/REGRESSED/UNCHANGED/ADDED/REMOVED, cờ `sameContext`. Không chạy lại SQL. Đã cập nhật contract `public-api.md`. Có unit test và integration test trên PostgreSQL.
 - T-8.2.1: `SecurityFaultToleranceThreeEngineIntegrationTest` chạy trên PostgreSQL, MySQL và SQL Server thật:
