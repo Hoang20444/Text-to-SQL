@@ -109,9 +109,13 @@ def render(runtime: dict, oidc: dict, llm: dict) -> dict:
         "KNOWLEDGE_ROOT": "/var/lib/nla/knowledge",
         "KNOWLEDGE_EMBEDDING_URL": f"http://{HOST}:11434/v1",
     }
-    for key in ("LLM_REASONING_EFFORT", "LLM_MAX_OUTPUT_TOKENS", "LLM_STRUCTURED_OUTPUT"):
-        if llm.get(key):
-            ai[key] = llm[key]
+    # Same defaults as the local Ollama profile written by infra/local/ollama.py.
+    for key, default in (
+        ("LLM_REASONING_EFFORT", "none"),
+        ("LLM_MAX_OUTPUT_TOKENS", "1536"),
+        ("LLM_STRUCTURED_OUTPUT", "true"),
+    ):
+        ai[key] = llm.get(key) or default
     files = {"file-service.env": {"FILE_SERVICE_TOKEN": runtime.get("FILE_SERVICE_TOKEN", "")}}
     files["backend.env"] = backend
     files["ai.env"] = ai

@@ -52,7 +52,12 @@ def test_ai_uses_local_ollama_profile_and_shares_the_service_token():
     assert ai["LLM_MODEL"] == "qwen3:4b"
     assert ai["PYTHON_AI_TOKEN"] == files["backend.env"]["PYTHON_AI_TOKEN"]
     assert files["file-service.env"]["FILE_SERVICE_TOKEN"] == RUNTIME["FILE_SERVICE_TOKEN"]
-    assert compose.render(RUNTIME, OIDC, {})["ai.env"]["LLM_MODEL"] == compose.DEFAULT_MODEL
+    defaults = compose.render(RUNTIME, OIDC, {})["ai.env"]
+    assert defaults["LLM_MODEL"] == compose.DEFAULT_MODEL
+    # Without a profile the container uses the same structured-output settings as ollama.py.
+    assert defaults["LLM_STRUCTURED_OUTPUT"] == "true"
+    assert defaults["LLM_MAX_OUTPUT_TOKENS"] == "1536"
+    assert defaults["LLM_REASONING_EFFORT"] == "none"
 
 
 def test_incomplete_local_settings_stop_before_writing():
