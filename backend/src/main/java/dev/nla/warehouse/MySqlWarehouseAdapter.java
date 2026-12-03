@@ -24,7 +24,7 @@ public final class MySqlWarehouseAdapter extends JdbcWarehouseAdapter {
 
   protected String jdbcUrl(Map<String, Object> w) {
     return "jdbc:mysql://"
-        + Json.str(w, "host")
+        + host(w)
         + ":"
         + w.get("port")
         + "/"

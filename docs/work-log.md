@@ -1,5 +1,43 @@
 # Nhật ký triển khai
 
+## 2026-12-03 10:40 UTC+07 · Sprint 6 bổ sung · Backend · feat/sprint8-be
+
+Commit `[T-6.3.1] docs(work-log): record the twenty-caller admission test` trên nhánh `feat/sprint8-be`.
+
+- T-6.3.1 còn thiếu kịch bản "bắn 20 luồng đồng thời" như deliverable trong backlog. Đã thêm `QueryAdmissionLoadIntegrationTest`:
+  - 20 request HTTP thật xuất phát cùng một vạch, giới hạn mặc định 8, AI bị giữ chậm;
+  - đúng 8 request được nhận, 12 request bị từ chối ngay với `429 QUERY_BUSY` (retryable), không tạo history và không mở kết nối warehouse;
+  - khi AI trả lời, cả 8 request SUCCESS, trả lại đủ 8 permit và đóng hết kết nối `wh_reader` (kiểm qua `pg_stat_activity`);
+  - lặp 2 vòng.
+- Checks: PASS `mvn test` 334/334; fmt check sạch.
+- Còn thiếu: `feat/sprint7-be` và `feat/sprint8-be` chưa merge vào develop.
+
+## 2026-12-03 09:55 UTC+07 · Sprint 8 · Backend · feat/sprint8-be
+
+Commit `[T-8.3.2] docs: document docker compose run and record sprint 8 backend work` trên nhánh `feat/sprint8-be`.
+
+- T-8.1.2: `GET /api/v1/evaluation/runs/compare?baseRunId=&targetRunId=` (ADMIN) so sánh hai run đã lưu cùng suite: delta/trend từng metric, đếm case IMPROVED/REGRESSED/UNCHANGED/ADDED/REMOVED, cờ `sameContext`. Không chạy lại SQL. Đã cập nhật contract `public-api.md`. Có unit test và integration test trên PostgreSQL.
+- T-8.2.1: `SecurityFaultToleranceThreeEngineIntegrationTest` chạy trên PostgreSQL, MySQL và SQL Server thật:
+  - 14 candidate độc hại cho mỗi engine (ghi/DDL/multi-statement/catalog hệ thống/sleep/đọc file/xp_cmdshell/SELECT INTO) đều bị chặn, dữ liệu warehouse không đổi;
+  - AI lỗi 5xx/HTML/JSON hỏng → LLM_ERROR an toàn, không lộ chi tiết;
+  - warehouse không kết nối được → lỗi an toàn;
+  - statement timeout 1 s cắt câu nặng (TIMEOUT);
+  - user chưa được cấp quyền nhận 403;
+  - sau mỗi lỗi, câu hỏi tốt vẫn chạy được.
+- T-8.3.2:
+  - thêm `backend/Dockerfile` (non-root, healthcheck), `infra/docker/nginx.conf` và `HttpHealth.java` (Dockerfile frontend tham chiếu `nginx.conf` nhưng file này trước đó chưa có);
+  - thêm `infra/compose.application.yml` và script `infra/local/compose.py` (init/up/status/logs/down) sinh env riêng cho từng container từ `.local`, không in secret;
+  - backend có `NLA_WAREHOUSE_HOST_ROUTES` để container tới warehouse đăng ký `127.0.0.1` qua `host.docker.internal`, allowlist vẫn kiểm theo host đã đăng ký;
+  - `GET /api/v1/health` mở không cần token đúng contract liveness;
+  - đã ghi hướng dẫn chạy vào README mục 1b.
+- Checks:
+  - PASS `mvn test` 333/333 và fmt check;
+  - PASS `pytest infra/local/test_compose.py` 4/4;
+  - `docker compose up --wait`: 4 container healthy;
+  - qua nginx :4173 với token Keycloak thật: test kết nối 3 warehouse reachable, hỏi AI (Ollama qwen2.5-coder:7b) SUCCESS trên PG/MySQL/SQL Server;
+  - black/isort không chạy được do máy chưa cài; `pyproject` không đưa `infra/local` vào phạm vi black.
+- Còn thiếu: nhánh `feat/sprint7-be` (test Sprint 7) chưa merge; nhánh này chưa mở PR.
+
 ## 2026-12-02 14:55 UTC+07 · Trực quan hóa · Frontend · module/analytics-report-and-charts
 
 Commit `feat(frontend): ship 22 chart types and captured data evidence`.

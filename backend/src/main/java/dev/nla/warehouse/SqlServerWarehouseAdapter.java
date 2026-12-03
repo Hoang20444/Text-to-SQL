@@ -20,7 +20,7 @@ public final class SqlServerWarehouseAdapter extends JdbcWarehouseAdapter {
 
   protected String jdbcUrl(Map<String, Object> w) {
     return "jdbc:sqlserver://"
-        + Json.str(w, "host")
+        + host(w)
         + ":"
         + w.get("port")
         + ";databaseName="
