@@ -1,5 +1,17 @@
 # Nhật ký triển khai
 
+## 2026-12-03 10:40 UTC+07 · Sprint 6 bổ sung · Backend · feat/sprint8-be
+
+Commit `[T-6.3.1] docs(work-log): record the twenty-caller admission test` trên nhánh `feat/sprint8-be`.
+
+- T-6.3.1 còn thiếu kịch bản "bắn 20 luồng đồng thời" như deliverable trong backlog. Đã thêm `QueryAdmissionLoadIntegrationTest`:
+  - 20 request HTTP thật xuất phát cùng một vạch, giới hạn mặc định 8, AI bị giữ chậm;
+  - đúng 8 request được nhận, 12 request bị từ chối ngay với `429 QUERY_BUSY` (retryable), không tạo history và không mở kết nối warehouse;
+  - khi AI trả lời, cả 8 request SUCCESS, trả lại đủ 8 permit và đóng hết kết nối `wh_reader` (kiểm qua `pg_stat_activity`);
+  - lặp 2 vòng.
+- Checks: PASS `mvn test` 334/334; fmt check sạch.
+- Còn thiếu: `feat/sprint7-be` và `feat/sprint8-be` chưa merge vào develop.
+
 ## 2026-12-03 09:55 UTC+07 · Sprint 8 · Backend · feat/sprint8-be
 
 Commit `[T-8.3.2] docs: document docker compose run and record sprint 8 backend work` trên nhánh `feat/sprint8-be`.
