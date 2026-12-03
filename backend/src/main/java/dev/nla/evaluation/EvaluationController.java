@@ -1,5 +1,6 @@
 package dev.nla.evaluation;
 
+import dev.nla.common.ApiException;
 import dev.nla.common.Page;
 import dev.nla.store.Store;
 import java.util.*;
@@ -34,6 +35,18 @@ public class EvaluationController {
   Object runs(@RequestParam Map<String, String> p) {
     return Page.of(
         store.runs("EVALUATION"), p, "createdAt", Set.of("createdAt", "status", "runId"));
+  }
+
+  @GetMapping("/runs/compare")
+  Object compare(@RequestParam Map<String, String> p) {
+    String baseRunId = p.getOrDefault("baseRunId", "");
+    String targetRunId = p.getOrDefault("targetRunId", "");
+    if (baseRunId.isBlank() || targetRunId.isBlank())
+      throw ApiException.bad("Cần baseRunId và targetRunId để so sánh.");
+    var base = store.run(baseRunId, "EVALUATION");
+    var target = store.run(targetRunId, "EVALUATION");
+    return EvaluationComparison.compare(
+        base, store.evaluationCases(baseRunId), target, store.evaluationCases(targetRunId));
   }
 
   @GetMapping("/runs/{id}")
