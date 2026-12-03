@@ -75,6 +75,17 @@ class AuthorizationIntegrationTest {
     call("/api/v1/auth/session", null).andExpect(status().isUnauthorized());
   }
 
+  /** T-8.3.2: container probes read minimal liveness without a token; nothing else opens. */
+  @Test
+  void healthIsOpenForProbesButReturnsOnlyStatus() throws Exception {
+    call("/api/v1/health", null)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("UP"))
+        .andExpect(jsonPath("$.length()").value(1));
+    call("/api/v1/platform/summary", null).andExpect(status().isUnauthorized());
+    call("/api/v1/monitoring/operations", null).andExpect(status().isUnauthorized());
+  }
+
   @Test
   void tokenSignedByAnotherKeyIsRejected() throws Exception {
     expectUnauthenticated(TestJwt.signedByUntrustedKey());
