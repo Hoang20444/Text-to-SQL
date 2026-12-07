@@ -10,6 +10,7 @@ from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import MappingSchema
 
 from context_index import normalize_text
+from question_constraints import RequestedConstraints, validate_constraints
 from schema_relevance import AmbiguousTableReference, table_mentions
 
 DIALECTS = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}
@@ -197,7 +198,9 @@ def _regular_aggregate(node):
     return True
 
 
-def validate_aggregation(sql, dialect, context, chart=None, question=""):
+def validate_aggregation(
+    sql, dialect, context, chart=None, question="", constraints: RequestedConstraints | None = None
+):
     """Raise only for invalid grouping; leave table/security checks to existing guards."""
     read = DIALECTS[dialect]
     schema = {}
@@ -206,14 +209,23 @@ def validate_aggregation(sql, dialect, context, chart=None, question=""):
             column["name"]: "UNKNOWN" for column in table["columns"]
         }
     ast = sqlglot.parse_one(sql, read=read)
+    if constraints is not None:
+        validate_constraints(ast, constraints)
     validate_requested_physical_aggregate(ast, context, question)
-    if chart and chart.get("type") != "table":
-        outputs = set(ast.named_selects)
+    # Preserve the established aggregate correction for the baseline chart types. Extended
+    # visualization hints do not supply grain requirements or trigger another model call.
+    legacy = {"number", "bar", "grouped-bar", "line", "area", "pie"}
+    if chart and chart.get("type") in legacy:
+        outputs = {name.casefold() for name in ast.named_selects}
         if "*" not in outputs:
             references = [item.get("column") for item in chart.get("series", [])]
             if chart.get("type") != "number":
                 references.append(chart.get("x"))
-            missing = [reference for reference in references if reference not in outputs]
+            missing = [
+                reference
+                for reference in references
+                if isinstance(reference, str) and reference.casefold() not in outputs
+            ]
             if missing:
                 # A dimension named by the candidate's own chart but absent from
                 # SELECT is a result-grain inconsistency, not a reason to invent

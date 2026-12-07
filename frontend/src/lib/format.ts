@@ -27,6 +27,31 @@ export function formatDuration(value: number | null | undefined) {
       ? `${value} ms`
       : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(value / 1000)} s`;
 }
+const valueFormats = new Map<
+  string,
+  {
+    decimal: Intl.NumberFormat;
+    fraction: Intl.NumberFormat;
+    separator: string;
+  }
+>();
+
+function valueFormat(locale: string) {
+  const existing = valueFormats.get(locale);
+  if (existing) return existing;
+  const decimal = new Intl.NumberFormat(locale);
+  const entry = {
+    decimal,
+    fraction: new Intl.NumberFormat(locale, { maximumFractionDigits: 12 }),
+    separator:
+      decimal.formatToParts(0.1).find(({ type }) => type === "decimal")
+        ?.value ?? ".",
+  };
+  if (valueFormats.size >= 12) valueFormats.clear();
+  valueFormats.set(locale, entry);
+  return entry;
+}
+
 export function formatValue(
   value: unknown,
   column?: Column,
@@ -42,21 +67,16 @@ export function formatValue(
     /^-?\d+(\.\d+)?$/.test(value)
   ) {
     const [integer, decimal] = value.split(".");
-    const formatter = new Intl.NumberFormat(locale);
-    const decimalSeparator =
-      formatter.formatToParts(0.1).find((part) => part.type === "decimal")
-        ?.value ?? ".";
+    const formatter = valueFormat(locale);
     return (
-      formatter.format(integer === "-0" ? -0 : BigInt(integer)) +
-      (decimal !== undefined ? decimalSeparator + decimal : "")
+      formatter.decimal.format(integer === "-0" ? -0 : BigInt(integer)) +
+      (decimal !== undefined ? formatter.separator + decimal : "")
     );
   }
   if (column?.dataType === "TIMESTAMP" && typeof value === "string")
     return formatDate(value, locale);
   if (typeof value === "number")
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 12 }).format(
-      value,
-    );
+    return valueFormat(locale).fraction.format(value);
   return String(value);
 }
 export function downloadText(

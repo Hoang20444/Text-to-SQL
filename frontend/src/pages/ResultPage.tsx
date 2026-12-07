@@ -42,6 +42,7 @@ import {
 import { SqlBlock } from "../components/ui";
 import { ResultTable } from "../components/ResultTable";
 import { Visualization, scalarColumn } from "../components/Visualization";
+import { ChartWorkbench } from "../components/ChartWorkbench";
 import { loadChartSnapshot } from "../lib/chartSnapshot";
 import { PageHeading } from "../components/Shell";
 import {
@@ -609,17 +610,15 @@ export function ResultPage() {
               </Card>
             )}
             {active === "visualization" && (
-              <Card
-                className={
-                  q.result && scalarColumn(q.result) ? "scalar-result-card" : ""
-                }
-              >
+              <Card className="result-visualization-card">
                 {q.result ? (
                   <SnapshotVisualization
                     key={id}
                     spec={q.chart}
                     result={q.result}
                     queryId={id}
+                    workbench
+                    question={q.question}
                   />
                 ) : (
                   <Empty />
@@ -810,31 +809,42 @@ export function ResultPage() {
 
 function SnapshotVisualization({
   queryId,
+  workbench,
+  question,
   ...props
-}: ComponentProps<typeof Visualization> & { queryId: string }) {
-  const needsPages =
-    props.result.rows.length < Math.min(props.result.returnedRowCount, 1000);
+}: ComponentProps<typeof Visualization> & {
+  queryId: string;
+  workbench?: boolean;
+  question?: string;
+}) {
+  const { t } = useLocale();
+  const display = (result: typeof props.result) =>
+    workbench ? (
+      <ChartWorkbench
+        key={queryId}
+        spec={props.spec}
+        result={result}
+        question={question}
+      />
+    ) : (
+      <Visualization key={queryId} {...props} result={result} />
+    );
   const snapshot = useQuery({
     queryKey: ["chart-snapshot", queryId],
     queryFn: ({ signal }) => loadChartSnapshot(queryId, props.result, signal),
-    enabled: needsPages,
     staleTime: Infinity,
     retry: false,
   });
-  if (!needsPages) return <Visualization key={queryId} {...props} />;
   return (
     <>
       {props.result.returnedRowCount > 1000 && (
         <Notice tone="warning">
-          Biểu đồ hiển thị tối đa 1.000 dòng snapshot. Xem bảng hoặc xuất CSV để
-          đọc các dòng còn lại; không chạy lại model hoặc SQL khi đổi tab.
+          {t(
+            "Biểu đồ hiển thị tối đa 1.000 dòng snapshot. Xem bảng hoặc xuất CSV để đọc các dòng còn lại.",
+          )}
         </Notice>
       )}
-      <Resource resource={snapshot}>
-        {(complete) => (
-          <Visualization key={queryId} {...props} result={complete} />
-        )}
-      </Resource>
+      <Resource resource={snapshot}>{display}</Resource>
     </>
   );
 }

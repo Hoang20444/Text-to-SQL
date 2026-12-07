@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections import deque
+from collections import OrderedDict, deque
 
 import sqlglot
 from sqlglot import exp
@@ -16,6 +16,7 @@ from sqlglot import exp
 from wren.nla_planning import DatasetPlanningError
 
 DIALECTS = {"POSTGRESQL": "postgres", "MYSQL": "mysql", "SQL_SERVER": "tsql"}
+MAX_CACHED_FACT_ROOTS = 16
 FUNCTIONS = {
     "sum",
     "count",
@@ -53,6 +54,10 @@ class BusinessCompiler:
             fail()
         self.dialect = DIALECTS[dialect]
         self.tables = {key(table): table for table in context["tables"]}
+        self.columns = {
+            ref: {column["name"] for column in table["columns"]}
+            for ref, table in self.tables.items()
+        }
         self.metrics = self._named(context.get("metrics", []))
         self.dimensions = self._named(context.get("dimensions", []))
         if {name.casefold() for name in self.metrics} & {
@@ -61,6 +66,8 @@ class BusinessCompiler:
             fail()
         self.aliases = {ref: "nla_t" + str(i) for i, ref in enumerate(self.tables)}
         self.edges = {}
+        self.shortest_paths = OrderedDict()
+        self.metric_expressions = {}
         for relation in context.get("relationships", []):
             left, right = relation["from"], relation["to"]
             a, b = key(left["table"]), key(right["table"])
@@ -70,10 +77,10 @@ class BusinessCompiler:
             if cardinality not in {"ONE_TO_ONE", "MANY_TO_ONE", "ONE_TO_MANY", "MANY_TO_MANY"}:
                 fail()
             if cardinality in {"MANY_TO_ONE", "ONE_TO_ONE"}:
-                self.edges.setdefault(a, []).append((b, left["column"], right["column"]))
+                self.edges.setdefault(a, set()).add((b, left["column"], right["column"]))
             if cardinality in {"ONE_TO_MANY", "ONE_TO_ONE"}:
-                self.edges.setdefault(b, []).append((a, right["column"], left["column"]))
-        for name, dimension in self.dimensions.items():
+                self.edges.setdefault(b, set()).add((a, right["column"], left["column"]))
+        for dimension in self.dimensions.values():
             self._column(key(dimension["table"]), dimension["column"])
         for name, metric in self.metrics.items():
             refs = [key(ref) for ref in metric.get("tableRefs", [])]
@@ -85,7 +92,9 @@ class BusinessCompiler:
                 fail()
             if not set(metric.get("compatibleDimensions", [])) <= set(self.dimensions):
                 fail()
-            expression = self._expression(metric["expression"], set(refs), aggregate=True)
+            self.metric_expressions[name] = self._expression(
+                metric["expression"], set(refs), aggregate=True
+            )
             for ref in refs:
                 self._path(refs[0], ref)
             for dim in metric.get("compatibleDimensions", []):
@@ -94,20 +103,23 @@ class BusinessCompiler:
     @staticmethod
     def _named(items):
         result = {}
+        seen = set()
         for item in items:
             name = item["name"]
+            folded = name.casefold()
             if (
                 not name
                 or len(name) > 200
-                or name.casefold() in {existing.casefold() for existing in result}
+                or folded in seen
                 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,199}", name)
             ):
                 fail()
+            seen.add(folded)
             result[name] = item
         return result
 
     def _column(self, ref, column):
-        if ref not in self.tables or column not in {c["name"] for c in self.tables[ref]["columns"]}:
+        if ref not in self.columns or column not in self.columns[ref]:
             fail()
         return exp.column(column, table=self.aliases[ref], quoted=True)
 
@@ -133,6 +145,14 @@ class BusinessCompiler:
         ):
             fail()
         for node in expression.find_all(exp.Func):
+            if isinstance(node, exp.Case) or (
+                isinstance(node, exp.If)
+                and isinstance(node.parent, exp.Case)
+                and node.arg_key == "ifs"
+            ):
+                # SQLGlot models portable CASE/WHEN syntax as functions. Its branches still
+                # undergo the same column, aggregate and function checks as other expressions.
+                continue
             name = node.name.lower() if isinstance(node, exp.Anonymous) else node.key.lower()
             if name not in FUNCTIONS:
                 fail()
@@ -156,7 +176,7 @@ class BusinessCompiler:
                     continue
                 if column.db and column.db != ref[0]:
                     continue
-                if column.name in {c["name"] for c in self.tables[ref]["columns"]}:
+                if column.name in self.columns[ref]:
                     candidates.append(ref)
             if len(candidates) != 1:
                 fail()
@@ -169,32 +189,43 @@ class BusinessCompiler:
             column.replace(self._column(candidates[0], column.name))
         return expression
 
+    def _index_paths(self, source):
+        """Count up to two shortest paths without enumerating combinations of foreign keys."""
+        queue = deque([source])
+        distances = {source: 0}
+        path_counts = {source: 1}
+        predecessors = {}
+        while queue:
+            ref = queue.popleft()
+            distance = distances[ref] + 1
+            for target, left, right in self.edges.get(ref, ()):
+                if target not in distances:
+                    distances[target] = distance
+                    path_counts[target] = path_counts[ref]
+                    predecessors[target] = (ref, target, left, right)
+                    queue.append(target)
+                elif distances[target] == distance:
+                    path_counts[target] = min(2, path_counts[target] + path_counts[ref])
+        return path_counts, predecessors
+
     def _path(self, source, destination):
         if source == destination:
             return []
-        queue = deque([(source, [])])
-        distances = {source: 0}
-        answers = []
-        while queue:
-            ref, path = queue.popleft()
-            if answers and len(path) >= len(answers[0]):
-                continue
-            for target, left, right in set(self.edges.get(ref, [])):
-                step = (ref, target, left, right)
-                candidate = path + [step]
-                if target == destination:
-                    answers.append(candidate)
-                    if len(answers) > 1:
-                        # Parallel foreign keys and diamond paths have different
-                        # business meaning; never choose one silently.
-                        fail()
-                elif target not in distances or distances[target] == len(candidate):
-                    distances[target] = len(candidate)
-                    queue.append((target, candidate))
-        if len(answers) != 1:
-            # Never invent a join, cross a many-side edge or multiply fact grains.
+        if source not in self.shortest_paths:
+            self.shortest_paths[source] = self._index_paths(source)
+            if len(self.shortest_paths) > MAX_CACHED_FACT_ROOTS:
+                self.shortest_paths.popitem(last=False)
+        self.shortest_paths.move_to_end(source)
+        path_counts, predecessors = self.shortest_paths[source]
+        if path_counts.get(destination) != 1:
+            # Unreachable and ambiguous joins both fail closed.
             fail()
-        return answers[0]
+        path = []
+        while destination != source:
+            step = predecessors[destination]
+            path.append(step)
+            destination = step[0]
+        return list(reversed(path))
 
     def _table(self, ref):
         return exp.Table(
@@ -268,10 +299,7 @@ class BusinessCompiler:
             projections.append(exp.alias_(column.copy(), name, quoted=True))
             groups.append(column)
         for name in selected_metrics:
-            metric = self.metrics[name]
-            expression = self._expression(
-                metric["expression"], {key(ref) for ref in metric["tableRefs"]}, aggregate=True
-            )
+            expression = self.metric_expressions[name].copy()
             projections.append(exp.alias_(expression, name, quoted=True))
         query = exp.select(*projections).from_(self._table(root))
         for parent, target, left, right in joins.values():

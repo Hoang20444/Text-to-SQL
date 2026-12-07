@@ -62,6 +62,43 @@ def test_utf16_exact_bigint_and_null(tmp_path):
     assert metadata["columns"][1]["nullable"]
 
 
+@pytest.mark.parametrize(
+    "value,expected_type",
+    [
+        ("+9223372036854775807", "BIGINT"),
+        ("-9223372036854775808", "BIGINT"),
+        ("-9223372036854775809", "DECIMAL"),
+        ("9" * 28, "DECIMAL"),
+        ("9" * 29, "STRING"),
+        ("9" * 5000, "STRING"),
+        ("1.2345e+2", "DECIMAL"),
+        ("1.234500000000000000000", "DECIMAL"),
+        ("0.00000000000", "DECIMAL"),
+        ("0.0e-2147483647", "STRING"),
+        ("0e2147483649", "STRING"),
+        ("1.23450000001", "STRING"),
+        ("1.5e-10", "STRING"),
+        ("1.5e+28", "STRING"),
+        ("1e+999999999999999999999", "STRING"),
+        ("001.5e2", "STRING"),
+    ],
+)
+def test_numeric_inference_fits_warehouse_without_rewriting_cells(tmp_path, value, expected_type):
+    metadata, rows = parsed(tmp_path, "csv", f"value\n{value}\n".encode(), delimiter=",")
+    assert metadata["columns"][0]["dataType"] == expected_type
+    assert rows == [[value]]
+
+
+def test_string_column_still_validates_late_cells_and_tracks_nulls(tmp_path):
+    body = b"value\ntext\n" + b"1\n" * 25 + b'""\n'
+    metadata, rows = parsed(tmp_path, "csv", body, delimiter=",")
+    assert metadata["columns"][0]["dataType"] == "STRING"
+    assert metadata["columns"][0]["nullable"]
+    assert rows[-1] == [""]
+    with pytest.raises(InvalidFile, match="null byte"):
+        parsed(tmp_path, "csv", body + b"bad\x00cell\n", delimiter=",")
+
+
 @pytest.mark.parametrize("extension", ["json", "jsonl", "ndjson"])
 def test_json_union_nested_and_precision(tmp_path, extension):
     records = [

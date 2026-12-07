@@ -26,6 +26,7 @@ class TableMentions:
 
 
 _IDENTIFIER = r'(?:"(?:[^\"]|\"\")+"|`(?:[^`]|``)+`|\[(?:[^\]]|\]\])+\]|[^\W\d]\w*)'
+_QUESTION_TOKEN = re.compile(rf"(?P<name>{_IDENTIFIER})|(?P<literal>'(?:[^']|'')*')")
 _QUALIFIED = re.compile(rf"(?P<schema>{_IDENTIFIER})\s*\.\s*(?P<table>{_IDENTIFIER})", re.UNICODE)
 # Language stop words are relevance policy, never domain-specific table mappings.
 _GENERIC = {
@@ -103,97 +104,115 @@ def _repeated(value: str) -> str:
     return re.sub(r"(.)\1+", r"\1", value)
 
 
-def _near(left: str, right: str) -> bool:
-    if min(len(left), len(right)) < 4 or max(len(left), len(right)) > 80:
-        return False
-    if _repeated(left) == _repeated(right):
-        return True
-    if abs(len(left) - len(right)) > (1 if min(len(left), len(right)) < 8 else 2):
-        return False
+def _near_similarity(left: str, right: str, maximum: int) -> float:
     # One insertion/deletion/substitution or adjacent transposition for short names.
     # Longer names allow two edits, with a high similarity floor. Never map short
     # business abbreviations or arbitrary words by nearest-neighbor alone.
-    if SequenceMatcher(None, left, right, autojunk=False).ratio() < 0.8:
-        return False
-    maximum = 1 if min(len(left), len(right)) < 8 else 2
-    previous_previous = None
+    outside_band = maximum + 1
+    previous_previous = []
     previous = list(range(len(right) + 1))
     for i, a in enumerate(left, 1):
-        current = [i]
-        for j, b in enumerate(right, 1):
-            distance = min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (a != b))
+        current = [outside_band] * (len(right) + 1)
+        current[0] = i
+        # A path using at most maximum edits cannot leave this diagonal band.
+        for j in range(max(1, i - maximum), min(len(right), i + maximum) + 1):
+            b = right[j - 1]
+            distance = min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + (a != b))
             if i > 1 and j > 1 and a == right[j - 2] and left[i - 2] == b:
                 distance = min(distance, previous_previous[j - 2] + 1)
-            current.append(distance)
+            current[j] = distance
         previous_previous, previous = previous, current
-    return previous[-1] <= maximum
+    if previous[-1] > maximum:
+        return 0.0
+    similarity = SequenceMatcher(None, left, right, autojunk=False).ratio()
+    return similarity if similarity >= 0.8 else 0.0
+
+
+def _exact_mentions(question: str, by_name: dict[str, set[int]]) -> list[str]:
+    words = normalize_text(question).split()
+    lengths = sorted({name.count(" ") + 1 for name in by_name}, reverse=True)
+    exact = []
+    matched_until: dict[str, int] = {}
+    covered_end = 0
+    for start in range(len(words)):
+        for length in lengths:
+            end = start + length
+            if end > len(words):
+                continue
+            phrase = " ".join(words[start:end])
+            if phrase not in by_name or start < matched_until.get(phrase, 0):
+                continue
+            matched_until[phrase] = end
+            if end > covered_end:
+                exact.append(phrase)
+                covered_end = end
+    return exact
+
+
+def _mask_filter_literals(question: str) -> str:
+    if "'" not in question:
+        return question
+
+    # A single-quoted token is a value unless it follows an explicit table cue.
+    # Lex the quoted identifiers first so apostrophes inside them remain intact.
+    def mask(match: re.Match[str]) -> str:
+        if not match.group("literal"):
+            return match.group(0)
+        prefix = normalize_text(question[max(0, match.start() - 20) : match.start()])
+        return match.group(0) if prefix.endswith(("table", "bang")) else " " * len(match.group(0))
+
+    return _QUESTION_TOKEN.sub(mask, question)
 
 
 def table_mentions(
     question: str, tables: list[dict[str, Any]], *, allow_fuzzy: bool = True
 ) -> TableMentions:
     by_name: dict[str, set[int]] = {}
+    physical_names: dict[str, set[int]] = {}
     for position, table in enumerate(tables):
-        for label in (table["name"], table.get("logicalName")):
-            if label:
-                by_name.setdefault(_fold_name(label), set()).add(position)
+        name = normalize_text(table["name"])
+        if name:
+            physical_names.setdefault(name, set()).add(position)
+            by_name.setdefault(name, set()).add(position)
+        logical_name = normalize_text(table.get("logicalName") or "")
+        if logical_name:
+            by_name.setdefault(logical_name, set()).add(position)
 
-    # Quoted filter values are data, not table mentions. A quoted name directly
-    # following a table cue is still usable as an identifier in ordinary prose.
-    def mask_literal(match):
-        prefix = normalize_text(question[max(0, match.start() - 20) : match.start()])
-        return match.group(0) if prefix.endswith(("table", "bang")) else " " * len(match.group(0))
-
-    mention_question = re.sub(r"'(?:[^']|'')*'", mask_literal, question)
+    mention_question = _mask_filter_literals(question)
     positions: set[int] = set()
-    qualified_positions: set[int] = set()
-    # A qualified same-name reference must not pull in the table from another schema.
-    masked_question = mention_question
-    for match in _QUALIFIED.finditer(mention_question):
+    masked = list(mention_question)
+    qualified_end = 0
+    # Match at token boundaries so "archive.orders" can be one physical
+    # identifier, distinct from "archive"."orders".
+    for identifier in re.finditer(_IDENTIFIER, mention_question):
+        if identifier.start() < qualified_end:
+            continue
+        match = _QUALIFIED.match(mention_question, identifier.start())
+        if match is None:
+            continue
+        qualified_end = match.end()
         schema, name = (_fold_name(match.group(key)) for key in ("schema", "table"))
         matches = {
-            p
-            for p, table in enumerate(tables)
-            if _fold_name(table["schema"]) == schema and _fold_name(table["name"]) == name
+            p for p in physical_names.get(name, ()) if normalize_text(tables[p]["schema"]) == schema
         }
-        if len(matches) > 1:
-            raise AmbiguousTableReference()
         if not matches:
-            # In prose, table.column is an equally valid physical reference.
-            # A column name can also be another table's name; do not mistake
-            # that for an unknown schema or select the unrelated table.
-            column_matches = {
+            # In prose, table.column is also a valid physical reference.
+            matches = {
                 p
-                for p in by_name.get(schema, set())
-                if any(_fold_name(column["name"]) == name for column in tables[p]["columns"])
+                for p in by_name.get(schema, ())
+                if any(normalize_text(column["name"]) == name for column in tables[p]["columns"])
             }
-            if len(column_matches) > 1:
-                raise AmbiguousTableReference()
-            if column_matches:
-                positions.update(column_matches)
-                masked_question = masked_question.replace(match.group(0), " ")
-                continue
-        if not matches and name in by_name:
+        if len(matches) > 1 or (not matches and name in by_name):
             raise AmbiguousTableReference()
         if matches:
             positions.update(matches)
-            qualified_positions.update(matches)
-            masked_question = masked_question.replace(match.group(0), " ")
-    normalized_unqualified = normalize_text(masked_question)
-    mentions: list[tuple[int, int, str]] = []
-    for name in by_name:
-        for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", normalized_unqualified):
-            mentions.append((match.start(), match.end(), name))
-    # Suppress partial names only within the same phrase, never a shorter table
-    # mentioned elsewhere in a multi-table question.
-    exact = [
-        item
-        for item in mentions
-        if not any(
-            other[0] <= item[0] and other[1] >= item[1] and other != item for other in mentions
-        )
-    ]
-    for _, _, name in exact:
+            masked[match.start() : match.end()] = " " * (match.end() - match.start())
+
+    masked_question = "".join(masked)
+    # An exact compound mention supersedes a shorter name inside it, but a
+    # separate occurrence of the shorter name may name another required table.
+    exact = _exact_mentions(masked_question, by_name)
+    for name in exact:
         matches = by_name[name]
         if len(matches) > 1:
             raise AmbiguousTableReference()
@@ -201,7 +220,17 @@ def table_mentions(
 
     if not allow_fuzzy:
         return TableMentions(frozenset(positions))
-    exact_words = {word for _, _, name in exact for word in name.split()}
+
+    names_by_length: dict[int, dict[str, set[int]]] = {}
+    names_by_repetition: dict[str, set[int]] = {}
+    for name, indexes in by_name.items():
+        compact_name = name.replace(" ", "")
+        length = len(compact_name)
+        if 4 <= length <= 80:
+            names_by_length.setdefault(length, {}).setdefault(compact_name, set()).update(indexes)
+            names_by_repetition.setdefault(_repeated(compact_name), set()).update(indexes)
+
+    exact_words = {word for name in exact for word in name.split()}
     assumptions = []
     # Preserve original identifier boundaries. DimCustomer, dim_customer and
     # "Customer records" each form one identifier when quoted/compound, while
@@ -217,32 +246,25 @@ def table_mentions(
             or not 4 <= len(compact_token) <= 80
         ):
             continue
-        possible = {
-            name: indexes
-            for name, indexes in by_name.items()
-            if _near(compact_token, name.replace(" ", ""))
-        }
-        if not possible:
-            continue
-
-        def similarity(name):
-            return SequenceMatcher(
-                None, compact_token, name.replace(" ", ""), autojunk=False
-            ).ratio()
-
-        best = max(similarity(name) for name in possible)
-        # Repeated suffix typing can be farther away but is an exact collapsed match.
-        if any(_repeated(compact_token) == _repeated(name.replace(" ", "")) for name in possible):
+        # A collapsed repeat is already the preferred match. Otherwise only
+        # look within the length range of the allowed edit distance.
+        candidates = names_by_repetition.get(_repeated(compact_token))
+        if candidates is None:
+            possible = []
+            length = len(compact_token)
+            for target_length in range(max(4, length - 2), min(80, length + 2) + 1):
+                maximum = 1 if min(length, target_length) < 8 else 2
+                if abs(length - target_length) > maximum:
+                    continue
+                for name, indexes in names_by_length.get(target_length, {}).items():
+                    similarity = _near_similarity(compact_token, name, maximum)
+                    if similarity:
+                        possible.append((similarity, indexes))
+            if not possible:
+                continue
+            best = max(similarity for similarity, _ in possible)
             candidates = set().union(
-                *(
-                    indexes
-                    for name, indexes in possible.items()
-                    if _repeated(compact_token) == _repeated(name.replace(" ", ""))
-                )
-            )
-        else:
-            candidates = set().union(
-                *(indexes for name, indexes in possible.items() if similarity(name) >= best - 0.08)
+                *(indexes for similarity, indexes in possible if similarity >= best - 0.08)
             )
         if len(candidates) > 1:
             raise AmbiguousTableReference()
@@ -255,4 +277,4 @@ def table_mentions(
             f"Tên bảng/Table: {token} → {table['schema']}.{table['name']} "
             "(khớp gần/approximate match)."
         )
-    return TableMentions(frozenset(positions | qualified_positions), tuple(assumptions))
+    return TableMentions(frozenset(positions), tuple(assumptions))

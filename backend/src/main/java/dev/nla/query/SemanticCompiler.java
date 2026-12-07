@@ -4,6 +4,8 @@ import dev.nla.common.ApiException;
 import dev.nla.common.Json;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -49,6 +51,9 @@ public final class SemanticCompiler {
       List<String> dimensions,
       List<Map<String, Object>> relationships) {}
 
+  /** Server-selected calendar bounds and bucketing for a report section. */
+  record CalendarWindow(String dimension, LocalDate start, LocalDate end, boolean byDay) {}
+
   private final String engine;
   private final UnaryOperator<String> quote;
 
@@ -72,21 +77,33 @@ public final class SemanticCompiler {
       List<String> metricNames,
       List<String> dimensionNames,
       List<Map<String, Object>> filters) {
+    return compile(context, metricNames, dimensionNames, filters, null);
+  }
+
+  Compiled compile(
+      Map<String, Object> context,
+      List<String> metricNames,
+      List<String> dimensionNames,
+      List<Map<String, Object>> filters,
+      CalendarWindow window) {
     var metrics = byName(Json.objects(context.get("metrics")), metricNames, "Metric");
-    var dimensions = byName(Json.objects(context.get("dimensions")), dimensionNames, "Dimension");
+    var availableDimensions = Json.objects(context.get("dimensions"));
+    var dimensions = byName(availableDimensions, dimensionNames, "Dimension");
+    var calendarDimension =
+        window == null
+            ? null
+            : byName(availableDimensions, List.of(window.dimension()), "Dimension").getFirst();
     // One definition per filter, in order; two filters may use the same dimension (a range).
     var filterDimensions =
         filters.stream()
             .map(
                 f ->
-                    byName(
-                            Json.objects(context.get("dimensions")),
-                            List.of(Json.str(f, "dimension")),
-                            "Dimension")
+                    byName(availableDimensions, List.of(Json.str(f, "dimension")), "Dimension")
                         .getFirst())
             .toList();
     var used = new ArrayList<>(dimensions);
     filterDimensions.stream().filter(f -> !used.contains(f)).forEach(used::add);
+    if (calendarDimension != null && !used.contains(calendarDimension)) used.add(calendarDimension);
 
     String base = baseTable(metrics);
     for (var metric : metrics) {
@@ -134,37 +151,62 @@ public final class SemanticCompiler {
     List<String> groupBy = new ArrayList<>();
     for (var dimension : dimensions) {
       String column = column(dimension, aliases);
+      if (window != null && window.byDay() && dimension.equals(calendarDimension))
+        column = "CAST(" + column + " AS DATE)";
       select.add(column + " AS " + quote.apply(Json.str(dimension, "name")));
       groupBy.add(column);
     }
     List<String> where = new ArrayList<>();
     for (int i = 0; i < filters.size(); i++)
       where.add(predicate(column(filterDimensions.get(i), aliases), filters.get(i)));
-    for (var metric : metrics)
-      select.add(
-          "("
-              + bindMetric(Json.str(metric, "expression"), base, aliases.get(base))
-              + ") AS "
-              + quote.apply(Json.str(metric, "name")));
+    if (window != null) {
+      String timeColumn = column(calendarDimension, aliases);
+      where.add(timeColumn + " >= " + calendarLiteral(window.start()));
+      where.add(timeColumn + " < " + calendarLiteral(window.end()));
+    }
+    var formulas =
+        metrics.stream()
+            .map(m -> bindMetric(Json.str(m, "expression"), base, aliases.get(base)))
+            .toList();
+    for (int i = 0; i < metrics.size(); i++)
+      select.add("(" + formulas.get(i) + ") AS " + quote.apply(Json.str(metrics.get(i), "name")));
 
     StringBuilder sql = new StringBuilder("SELECT ").append(String.join(", ", select));
     sql.append(" FROM ").append(table(base, aliases));
     for (var join : joins.entrySet())
-      sql.append(" JOIN ")
+      sql.append(window == null ? " JOIN " : " LEFT JOIN ")
           .append(table(join.getKey(), aliases))
           .append(" ON ")
           .append(condition(join.getValue(), aliases));
     if (!where.isEmpty()) sql.append(" WHERE ").append(String.join(" AND ", where));
     if (!groupBy.isEmpty()) {
       sql.append(" GROUP BY ").append(String.join(", ", groupBy));
-      // Stable order so the same query gives the same rows on every engine.
-      sql.append(" ORDER BY ").append(String.join(", ", groupBy));
+      sql.append(" ORDER BY ");
+      if (window != null && !window.byDay()) {
+        String formula = formulas.getFirst();
+        sql.append("CASE WHEN ")
+            .append(formula)
+            .append(" IS NULL THEN 1 ELSE 0 END, ")
+            .append(formula)
+            .append(" DESC, ");
+      }
+      // The group key gives a stable tie break for the bounded rows.
+      sql.append(String.join(", ", groupBy));
     }
     return new Compiled(
         sql.toString(),
         metrics.stream().map(m -> Json.str(m, "name")).toList(),
         dimensions.stream().map(d -> Json.str(d, "name")).toList(),
         List.copyOf(usedRelations.values()));
+  }
+
+  private String calendarLiteral(LocalDate date) {
+    // SQL Server accepts yyyyMMdd independently of the current DATEFORMAT.
+    String value =
+        engine.equals("SQL_SERVER")
+            ? date.format(DateTimeFormatter.BASIC_ISO_DATE)
+            : date.toString();
+    return "CAST(" + string(value) + " AS DATE)";
   }
 
   /** A FROM alias hides the physical qualifier, including schema-qualified metric formulas. */

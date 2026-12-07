@@ -1,0 +1,69 @@
+[
+  {
+    "chart": "pareto",
+    "rendered": true,
+    "count": 24,
+    "autoType": true,
+    "trace": [
+      {
+        "type": "bar",
+        "count": 24
+      },
+      {
+        "type": "line",
+        "count": 24
+      }
+    ],
+    "valuesVerified": true,
+    "file": "pareto.png"
+  },
+  {
+    "chart": "stacked-bar",
+    "rendered": true,
+    "count": 15,
+    "autoType": true,
+    "trace": [
+      {
+        "type": "bar",
+        "count": 5
+      },
+      {
+        "type": "bar",
+        "count": 5
+      },
+      {
+        "type": "bar",
+        "count": 5
+      }
+    ],
+    "valuesVerified": true,
+    "file": "stacked-bar.png"
+  },
+  {
+    "chart": "bubble",
+    "rendered": true,
+    "count": 25,
+    "autoType": true,
+    "trace": [
+      {
+        "type": "scatter",
+        "count": 25
+      }
+    ],
+    "valuesVerified": true,
+    "focus": {
+      "x": [
+        117132.90561497326,
+        327260.0382352941
+      ],
+      "y": [
+        1266395.8283333331,
+        11548792.888333334
+      ],
+      "count": 20,
+      "sliders": true,
+      "retainedZoom": true
+    },
+    "file": "bubble.png"
+  }
+]

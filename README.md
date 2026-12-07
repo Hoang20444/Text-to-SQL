@@ -42,6 +42,23 @@ python data/scripts/docker_chinook.py provision-import
 python data/scripts/provision_pipeline.py --verify
 ```
 
+### 1b. Chạy toàn bộ ứng dụng bằng Docker Compose (T-8.3.2)
+
+Sau bước 1 (CSDL đã chạy và đã provision), dựng Keycloak rồi chạy backend, AI service, file service và frontend trong container:
+
+```bash
+python infra/local/oidc.py init                     # Keycloak :8180 + .local/oidc/backend.env
+python infra/local/ollama.py activate --model qwen2.5-coder:7b   # tùy chọn, mặc định cũng là model này
+python infra/local/compose.py up                    # sinh .local/compose-app/*.env, build và chờ healthy
+python infra/local/compose.py status                # xem trạng thái; logs để xem log; down để dừng
+```
+
+- Giao diện: http://127.0.0.1:4173 (nginx phục vụ SPA và proxy `/api` tới backend). API trực tiếp: http://127.0.0.1:8085/api/v1/health.
+- CSDL, Keycloak và Ollama vẫn chạy trên máy host. Container truy cập chúng qua `host.docker.internal` với cùng port đã publish. Warehouse đã đăng ký với host `127.0.0.1` được backend route bằng `NLA_WAREHOUSE_HOST_ROUTES`, còn allowlist vẫn kiểm theo host đã đăng ký.
+- `compose.py` chỉ đọc `.local/docker.env`, `.local/oidc/backend.env` và `.local/compose-app/ollama.env`, rồi ghi env riêng cho từng container (quyền 600, không in giá trị). Không có secret trong Git hoặc trong image.
+- Container chạy user không phải root, root filesystem chỉ đọc, `cap_drop: ALL`. Healthcheck backend gọi `GET /api/v1/health` (liveness tối thiểu, không cần token).
+- Backend container dùng chung metadata DB `nla_metadata` với backend chạy local. Port 8085/4173 không trùng 8080/5173 của chế độ dev.
+
 ### 2. Chạy toàn bộ bộ kiểm thử tự động Sprint 1 – Sprint 8
 
 ```bash

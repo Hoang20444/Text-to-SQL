@@ -15,3 +15,11 @@ Tài liệu quy ước giao tiếp chung giữa 3 thành viên (`Frontend`, `Bac
 11. [Errors](errors.md): Bảng mã lỗi HTTP và trạng thái truy vấn chuẩn hóa toàn hệ thống.
 12. [Examples](examples/): Bộ file JSON mẫu (bao gồm [file-upload.json](examples/file-upload.json)) dùng chung cho kiểm thử độc lập ở cả 3 tầng `FE`, `BE`, `AI`.
 13. [Final Acceptance & Defense Guide](../final-acceptance-and-defense-guide.md): Báo cáo nghiệm thu 3 hệ CSDL (Sprint 1–8), kịch bản demo đầu-cuối 8 bước và bộ câu hỏi Q&A bảo vệ dự án.
+
+14. [Monthly Report](monthly-report.md) mô tả API báo cáo tháng, phép phân rã, dấu vết SQL thực thi và diễn giải từ snapshot.
+
+15. [Visualization Levels](visualization-levels.md) mô tả 22 biểu đồ, cấu trúc dữ liệu và điều kiện vẽ cho Level 1–3.
+
+16. [Visualization Audit](visualization-audit.md) ghi nhận baseline, thư viện vẽ, ví dụ chính thức và các kiểm tra riêng của từng kiểu.
+
+17. [Visualization Gallery Review](visualization-gallery-review.md) đối chiếu thiết kế, kiểm định dữ liệu và thay đổi của cả 22 kiểu với các gallery kỹ thuật.

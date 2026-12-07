@@ -1,49 +1,63 @@
-import { useEffect, useId, useRef, useState } from "react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  ReferenceLine,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { RuntimeChart } from "./RuntimeChart";
+import { KpiTooltip } from "./KpiTooltip";
 import {
-  ChartSchema,
-  type ChartSpec,
-  type ChartType,
+  buildBasicChartOptions,
+  chartColors as colors,
+} from "../lib/basicChartOptions";
+import {
+  BasicChartSchema,
+  type BasicChartSpec as ChartSpec,
+  type BasicChartType as ChartType,
   type QueryResult,
 } from "../api/schema";
 import { downloadText, formatValue } from "../lib/format";
 import { useLocale } from "../app/providers";
 import { Button, Empty, Notice, Field, CopyButton } from "./ui";
 import { ResultTable } from "./ResultTable";
-import { chartPoints, type ChartPoint } from "../lib/chartPoints";
+import { profileChartColumn } from "../lib/chartProfile";
 import {
+  multiSeriesLimit,
+  multiUnitLimit,
+  supportsMultiAxis,
+} from "../lib/chartCatalogue";
+import {
+  chartPoints,
+  parseChartTime,
+  breakCalendarGaps,
+  observedCalendarGrain,
+  rankChartPoints,
+  type ChartPoint,
+} from "../lib/chartPoints";
+import {
+  ArrowLeft,
+  ArrowRight,
   BarChart3,
   Download,
   Maximize2,
   SlidersHorizontal,
+  Table2,
 } from "lucide-react";
-const colors = ["#1673ff", "#00846a", "#c26b00", "#7356d8", "#b83f68"];
+import "./visualization.css";
+
 export function validateChart(
   spec: unknown,
   result: QueryResult,
+  sameMeasure = false,
 ): { spec: ChartSpec; reason?: string } {
   const fallback = (reason: string) => ({
     spec: { type: "table" as const, title: "Bảng kết quả", series: [] },
     reason,
   });
-  const p = ChartSchema.safeParse(spec);
+  const p = BasicChartSchema.safeParse(spec);
   if (!p.success)
     return fallback(
       "Biểu đồ không đúng định dạng hoặc nằm ngoài danh sách hỗ trợ.",
@@ -65,7 +79,10 @@ export function validateChart(
     return fallback("Biểu đồ tham chiếu cột không tồn tại hoặc không phải số.");
   if (
     chart.type === "number" &&
-    (chart.series.length !== 1 || result.returnedRowCount !== 1)
+    (chart.series.length > 6 ||
+      result.rows.length !== 1 ||
+      result.returnedRowCount !== 1 ||
+      result.truncated)
   )
     return fallback("Biểu đồ số cần đúng một giá trị.");
   if (
@@ -73,21 +90,27 @@ export function validateChart(
     (!chart.x || !columns.some((c) => c.name === chart.x))
   )
     return fallback("Thiếu cột trục X hợp lệ.");
-  if (
-    chart.type === "pie" &&
-    (chart.series.length !== 1 ||
-      result.rows.some((row) => Number(row[chart.series[0].column]) < 0))
-  )
-    return fallback("Biểu đồ tròn cần một chuỗi số không âm.");
-  if (
-    chart.type === "pie" &&
-    !result.rows.some((row) => Number(row[chart.series[0].column]) > 0)
-  )
-    return fallback("Biểu đồ tròn cần ít nhất một giá trị lớn hơn 0.");
-  if (chart.type === "pie" && result.rows.length > 40)
+  const proportions = chart.type === "pie" || chart.type === "donut";
+  const timeSeries = chart.type === "line" || chart.type === "area";
+  const values = chart.series.map(({ column }) =>
+    profileChartColumn(result.rows, column, "measure"),
+  );
+  if (chart.type !== "number" && values.some((profile) => profile.invalid))
     return fallback(
-      "Biểu đồ tròn hỗ trợ tối đa 40 nhóm. Hãy dùng biểu đồ cột.",
+      "Có giá trị số không hợp lệ hoặc vượt độ chính xác của biểu đồ.",
     );
+  if (proportions && (values.length !== 1 || values[0].negative))
+    return fallback("Biểu đồ tròn cần một chuỗi số không âm.");
+  if (proportions && !values[0].positive)
+    return fallback("Biểu đồ tròn cần ít nhất một giá trị lớn hơn 0.");
+  if (
+    proportions &&
+    (result.rows.length > colors.length ||
+      result.truncated ||
+      result.rows.length < result.returnedRowCount ||
+      values[0].missing)
+  )
+    return fallback("Biểu đồ tỷ trọng cần tối đa sáu nhóm và dữ liệu đầy đủ.");
   if (
     new Set(chart.series.map((series) => series.column)).size !==
       chart.series.length ||
@@ -114,37 +137,51 @@ export function validateChart(
     )
   )
     return fallback("Biểu đồ xu hướng cần cột thời gian.");
-  if (
-    metrics.length > 1 &&
-    (metrics.some((column) => !column?.unit?.trim()) ||
-      new Set(metrics.map((column) => column?.unit?.trim())).size > 1)
-  )
-    return fallback(
-      "Chỉ ghép chuỗi khi đã xác định cùng đơn vị cho mọi chỉ số.",
+  if (chart.type !== "number") {
+    const axis = profileChartColumn(
+      result.rows,
+      chart.x!,
+      timeSeries ? "time" : "category",
     );
-  if (
-    chart.type !== "number" &&
-    result.rows.some((row) =>
-      chart.series.some((s) => {
-        const v = row[s.column];
-        return (
-          v !== null &&
-          (!Number.isFinite(Number(v)) ||
-            Math.abs(Number(v)) > Number.MAX_SAFE_INTEGER)
-        );
-      }),
+    if (axis.missing || axis.invalid)
+      return fallback(
+        timeSeries
+          ? "Một số mốc thời gian không hợp lệ. Hãy kiểm tra bảng dữ liệu."
+          : "Cột phân tích chứa hạng mục trống hoặc không hợp lệ.",
+      );
+    if (axis.repeated)
+      return fallback(
+        "Có nhiều dòng cho cùng mốc hoặc hạng mục. Hãy nhóm trong SQL hoặc chọn cột phân biệt từng dòng.",
+      );
+  }
+  if (chart.type !== "number" && metrics.length > 1 && !sameMeasure) {
+    const units = new Set(metrics.map((column) => column?.unit?.trim() ?? ""));
+    const multipleAxes = supportsMultiAxis(chart.type);
+    if (units.size > 1 && units.has(""))
+      return fallback(
+        "Khai báo đơn vị cho mọi chuỗi trước khi ghép với các chuỗi đã có đơn vị.",
+      );
+    if (
+      (!multipleAxes && (units.size > 1 || units.has(""))) ||
+      units.size > multiUnitLimit
     )
-  )
-    return fallback(
-      "Giá trị quá lớn để vẽ chính xác; xem bảng để giữ nguyên độ chính xác.",
-    );
+      return fallback(
+        multipleAxes
+          ? "Biểu đồ hỗ trợ tối đa ba đơn vị, mỗi đơn vị có một trục."
+          : "Chỉ ghép chuỗi khi đã xác định cùng đơn vị cho mọi chỉ số.",
+      );
+  }
+  if (chart.type !== "number" && chart.series.length > multiSeriesLimit)
+    return fallback("Chọn tối đa 24 chuỗi cho một biểu đồ.");
   return { spec: chart };
 }
 export const numericTypes = ["INTEGER", "BIGINT", "DECIMAL", "FLOAT"];
 export function scalarColumn(result: QueryResult) {
   return result.returnedRowCount === 1 &&
     result.rows.length === 1 &&
+    !result.truncated &&
     result.columns.length === 1 &&
+    !["DIMENSION", "TIME"].includes(result.columns[0].semanticRole) &&
     numericTypes.includes(result.columns[0].dataType)
     ? result.columns[0]
     : undefined;
@@ -163,57 +200,99 @@ export function suggestChart(result: QueryResult): ChartSpec {
       column.semanticRole !== "DIMENSION" &&
       column.semanticRole !== "TIME",
   );
-  const axis =
-    result.columns.find(
-      (column) =>
-        column.semanticRole === "TIME" ||
-        ["DATE", "TIMESTAMP"].includes(column.dataType),
-    ) ||
-    result.columns.find(
-      (column) =>
-        !numericTypes.includes(column.dataType) ||
-        column.semanticRole === "DIMENSION",
-    );
-  if (!axis || !measures.length || !result.rows.length)
-    return { type: "table", title: "Kết quả truy vấn", series: [] };
-  const compatible = measures[0].unit?.trim()
-    ? measures
-        .filter((column) => column.unit?.trim() === measures[0].unit?.trim())
-        .slice(0, 4)
-    : measures.slice(0, 1);
-  const time =
-    axis.semanticRole === "TIME" ||
-    ["DATE", "TIMESTAMP"].includes(axis.dataType);
-  const candidate = {
-    type: time ? "line" : compatible.length > 1 ? "grouped-bar" : "bar",
-    title: "Kết quả phân tích",
-    x: axis.name,
-    series: compatible.map((column) => ({
+  const declaredMeasures = measures.filter(
+    (column) => column.semanticRole === "METRIC",
+  );
+  if (
+    result.rows.length === 1 &&
+    result.returnedRowCount === 1 &&
+    !result.truncated &&
+    declaredMeasures.length >= 2 &&
+    declaredMeasures.length <= 6
+  )
+    return {
+      type: "number",
+      title: "Chỉ số tổng hợp",
+      series: declaredMeasures.map(({ name, label }) => ({
+        column: name,
+        label: label || name,
+      })),
+    };
+  const validMeasures = measures.filter((column) => {
+    const profile = profileChartColumn(result.rows, column.name, "measure");
+    return !profile.invalid && profile.missing < result.rows.length;
+  });
+  const axes = result.columns.filter(
+    (column) =>
+      column.semanticRole === "TIME" ||
+      ["DATE", "TIMESTAMP"].includes(column.dataType) ||
+      column.semanticRole === "DIMENSION" ||
+      (!numericTypes.includes(column.dataType) &&
+        column.semanticRole !== "METRIC"),
+  );
+  const isTime = (column: (typeof axes)[number]) =>
+    column.semanticRole === "TIME" ||
+    ["DATE", "TIMESTAMP"].includes(column.dataType);
+  const priority = (column: (typeof axes)[number]) =>
+    isTime(column) ? 0 : column.semanticRole === "DIMENSION" ? 1 : 2;
+  axes.sort((left, right) => priority(left) - priority(right));
+  if (validMeasures.length) {
+    const metric =
+      validMeasures.find((column) => column.semanticRole === "METRIC") ??
+      validMeasures[0];
+    const unit = metric.unit?.trim();
+    const compatible = unit
+      ? [
+          metric,
+          ...validMeasures.filter(
+            (column) =>
+              column !== metric &&
+              column.semanticRole === metric.semanticRole &&
+              column.unit?.trim() === unit,
+          ),
+        ].slice(0, 4)
+      : [metric];
+    const series = compatible.map((column) => ({
       column: column.name,
       label: column.label || column.name,
-    })),
-  };
-  return validateChart(candidate, result).spec;
+    }));
+    for (const axis of axes) {
+      const time = isTime(axis);
+      const profile = profileChartColumn(
+        result.rows,
+        axis.name,
+        time ? "time" : "category",
+      );
+      if (profile.invalid || profile.missing || profile.repeated) continue;
+      const type =
+        time && result.rows.length > 1
+          ? "line"
+          : compatible.length > 1
+            ? "grouped-bar"
+            : "bar";
+      const verified = validateChart(
+        { type, title: "Kết quả phân tích", x: axis.name, series },
+        result,
+      );
+      if (!verified.reason) return verified.spec;
+    }
+  }
+  return { type: "table", title: "Kết quả truy vấn", series: [] };
 }
 export function plotRows(result: QueryResult, spec: ChartSpec) {
   const rows = [...result.rows];
   if (!["line", "area"].includes(spec.type) || !spec.x) return rows;
-  const values = rows.map((row) => {
-    const value = row[spec.x!];
-    return typeof value === "string" &&
-      /^\d{4}-\d{2}-\d{2}(?:$|T| )/.test(value)
-      ? Date.parse(value)
-      : NaN;
-  });
-  // Only canonical dates/instants have a reliable chronology. Preserve source order otherwise.
-  if (values.some((value) => !Number.isFinite(value))) return rows;
-  return rows
-    .map((row, index) => ({ row, instant: values[index] }))
-    .sort((a, b) => a.instant - b.instant)
-    .map(({ row }) => row);
+  const axis = spec.x;
+  return rows.sort(
+    (left, right) =>
+      (parseChartTime(left[axis]) ?? 0) - (parseChartTime(right[axis]) ?? 0),
+  );
 }
 
-function SnapshotTable({ result }: { result: QueryResult }) {
+export function SnapshotTable({ result }: { result: QueryResult }) {
+  const copy = useChartCopy();
+  const { locale } = useLocale();
+  const number = new Intl.NumberFormat(navigator.language);
   const [requestedPage, setPage] = useState(1);
   const pageSize = 20;
   const available = result.rows.length;
@@ -231,54 +310,56 @@ function SnapshotTable({ result }: { result: QueryResult }) {
     <>
       {available < result.returnedRowCount && (
         <Notice tone="warning">
-          Bảng này có {available.toLocaleString("vi-VN")} dòng đã tải trong{" "}
-          {result.returnedRowCount.toLocaleString("vi-VN")} dòng snapshot. Phân
-          trang chỉ áp dụng cho các dòng đã tải; mở tab Dữ liệu hoặc xuất CSV để
-          xem snapshot còn lại.
+          {locale === "en"
+            ? `${number.format(available)} of ${number.format(result.returnedRowCount)} snapshot rows loaded. Use the Data tab or CSV export for the remaining rows.`
+            : `Đã tải ${number.format(available)} trong ${number.format(result.returnedRowCount)} dòng snapshot. Xem các dòng còn lại ở tab Dữ liệu hoặc xuất CSV.`}
         </Notice>
       )}
       <ResultTable initial={localPage} readonly />
       {available > pageSize && (
-        <nav className="pagination" aria-label="Phân trang bảng biểu đồ">
+        <nav
+          className="pagination"
+          aria-label={copy("Phân trang bảng biểu đồ")}
+        >
           <span role="status" aria-live="polite" aria-atomic="true">
-            Hiển thị{" "}
+            {copy("Hiển thị")}{" "}
             <strong>
-              {start + 1}–{end}
+              {number.format(start + 1)}–{number.format(end)}
             </strong>{" "}
-            / {available.toLocaleString("vi-VN")} dòng đã tải
+            / {number.format(available)} {copy("dòng đã tải")}
           </span>
           <div>
-            <span>20 dòng/trang</span>
+            <span>{copy("20 dòng/trang")}</span>
             <Button
-              aria-label="Trang đầu"
+              aria-label={copy("Trang đầu")}
               disabled={page === 1}
               onClick={() => setPage(1)}
             >
-              Đầu
+              {copy("Đầu")}
             </Button>
             <Button
-              aria-label="Trang trước"
+              aria-label={copy("Trang trước")}
               disabled={page === 1}
               onClick={() => setPage(page - 1)}
             >
-              Trước
+              {copy("Trước")}
             </Button>
             <span className="page-current">
               {page} / {totalPages}
             </span>
             <Button
-              aria-label="Trang sau"
+              aria-label={copy("Trang sau")}
               disabled={page === totalPages}
               onClick={() => setPage(page + 1)}
             >
-              Sau
+              {copy("Sau")}
             </Button>
             <Button
-              aria-label="Trang cuối"
+              aria-label={copy("Trang cuối")}
               disabled={page === totalPages}
               onClick={() => setPage(totalPages)}
             >
-              Cuối
+              {copy("Cuối")}
             </Button>
           </div>
         </nav>
@@ -287,607 +368,895 @@ function SnapshotTable({ result }: { result: QueryResult }) {
   );
 }
 
+const chartCopy = {
+  "Chỉ số tổng hợp": "Summary measures",
+  "Hình tròn": "Pie",
+  "Vành khuyên": "Donut",
+  "Cột đứng": "Columns",
+  "Cột chồng": "Stacked columns",
+  "Chồng theo tổng": "Stack by total",
+  Tổng: "Total",
+  "Dữ liệu thiếu": "Missing data",
+  "Biểu đồ kết quả": "Result chart",
+  "Thanh ngang": "Horizontal bars",
+  "Thanh nhóm": "Grouped bars",
+  "Tỷ trọng": "Share of total",
+  "Giá trị": "Value",
+  "Bảng dữ liệu": "Data table",
+  "Xếp hạng": "Ranked by value",
+  "Thứ tự truy vấn": "Query order",
+  "Chỉ số chính": "Primary measure",
+  "Chỉ số cùng đơn vị": "Measures with the same unit",
+  "Cột phân tích": "Group or time field",
+  "Biểu đồ tỷ trọng cần tối đa sáu nhóm và dữ liệu đầy đủ.":
+    "Share charts need complete data with no more than six groups.",
+  "Có giá trị số không hợp lệ hoặc vượt độ chính xác của biểu đồ.":
+    "Some values are invalid or exceed chart precision.",
+  "Cột phân tích chứa hạng mục trống hoặc không hợp lệ.":
+    "The group field contains missing or invalid categories.",
+  "Có nhiều dòng cho cùng mốc hoặc hạng mục. Hãy nhóm trong SQL hoặc chọn cột phân biệt từng dòng.":
+    "Multiple rows share a period or category. Group the data in SQL or select a field that distinguishes each row.",
+  "Một số mốc thời gian không hợp lệ. Hãy kiểm tra bảng dữ liệu.":
+    "Some timestamps are invalid. Check the data table.",
+  "Biểu đồ đang dùng phần kết quả đã tải.":
+    "The chart shows the loaded portion of the result.",
+  "Chọn một chỉ số": "Select a measure",
+  "Hiển thị": "Showing",
+  "dòng đã tải": "loaded rows",
+  "Phân trang bảng biểu đồ": "Chart table pagination",
+  "20 dòng/trang": "20 rows per page",
+  "Trang đầu": "First page",
+  "Trang trước": "Previous page",
+  "Trang sau": "Next page",
+  "Trang cuối": "Last page",
+  Đầu: "First",
+  Trước: "Previous",
+  Sau: "Next",
+  Cuối: "Last",
+  "Thoát toàn màn hình": "Exit fullscreen",
+  "Khai báo đơn vị cho mọi chuỗi trước khi ghép với các chuỗi đã có đơn vị.":
+    "Enter a unit for every series before combining them with known units.",
+  "Biểu đồ hỗ trợ tối đa ba đơn vị, mỗi đơn vị có một trục.":
+    "The chart supports up to three units, each on a separate axis.",
+  "Chọn tối đa 24 chuỗi cho một biểu đồ.": "Select up to 24 series per chart.",
+  "Đơn vị trên biểu đồ": "Chart units",
+  "Tất cả đơn vị": "All units",
+  "Đường ngắt tại mốc thiếu dữ liệu.": "Gaps mark periods with missing values.",
+  "Thiếu thành phần cộng gộp.": "Stack has missing components.",
+  "Mốc thiếu thành phần được để trống để tránh hiện tổng thiếu.":
+    "Periods with missing components are left blank to avoid showing incomplete totals.",
+  "Không có mốc nào đủ thành phần để xếp chồng.":
+    "No period has all components needed to build a stack.",
+  "Mỗi trục dùng đơn vị và thang đo riêng.":
+    "Each axis uses its own unit and scale.",
+  "Tổng trong kết quả": "Total in result",
+  "Chưa có số liệu": "No value",
+  "Tỷ trọng trong kết quả": "Share of result",
+  "Tải ảnh chỉ số": "Download KPI image",
+  "Đang tạo ảnh chỉ số…": "Preparing KPI image…",
+  "Không xuất được ảnh chỉ số. Hãy thử lại.":
+    "The KPI image could not be exported. Try again.",
+} as const;
+
+export function useChartCopy() {
+  const { locale, t } = useLocale();
+  return useCallback(
+    (label: string) =>
+      locale === "en" && Object.hasOwn(chartCopy, label)
+        ? chartCopy[label as keyof typeof chartCopy]
+        : t(label),
+    [locale, t],
+  );
+}
+
+const chartLabels: Record<ChartType, string> = {
+  table: "Bảng dữ liệu",
+  number: "Giá trị",
+  bar: "Thanh ngang",
+  "grouped-bar": "Thanh nhóm",
+  line: "Đường",
+  area: "Diện tích",
+  pie: "Hình tròn",
+  donut: "Vành khuyên",
+  column: "Cột đứng",
+  "stacked-bar": "Cột chồng",
+};
+const cartesianTypes: ChartType[] = [
+  "bar",
+  "grouped-bar",
+  "line",
+  "area",
+  "pie",
+];
+
+function ChartPlot({
+  data,
+  allPoints,
+  spec,
+  result,
+  width,
+  numberLocale,
+  compact,
+  timeBucket,
+  calendarRange,
+  columnLayout,
+  stackArea,
+  showExport,
+}: {
+  data: ChartPoint[];
+  allPoints: ChartPoint[];
+  spec: ChartSpec;
+  result: QueryResult;
+  width: number;
+  numberLocale: string;
+  compact: boolean;
+  timeBucket?: "day";
+  calendarRange?: { startInclusive: string; endExclusive: string };
+  columnLayout: boolean;
+  stackArea: boolean;
+  showExport: boolean;
+}) {
+  const copy = useChartCopy();
+  const [unitChoice, setUnitChoice] = useState<string>();
+  const measureUnits = spec.series.map(({ column }) =>
+    result.columns.find((field) => field.name === column)?.unit?.trim(),
+  );
+  const chartUnits = [
+    ...new Set(measureUnits.filter((unit): unit is string => Boolean(unit))),
+  ];
+  const filterByUnit = supportsMultiAxis(spec.type) && chartUnits.length > 1;
+  const chosenUnit = filterByUnit
+    ? unitChoice === ""
+      ? undefined
+      : unitChoice && chartUnits.includes(unitChoice)
+        ? unitChoice
+        : width < 500
+          ? chartUnits[0]
+          : undefined
+    : undefined;
+  const timed = spec.type === "line" || spec.type === "area";
+  const stacking = spec.type === "stacked-bar" || stackArea;
+  const incompleteStack =
+    stacking && allPoints.some((point) => point.series.includes(null));
+  const grain = timeBucket ?? observedCalendarGrain(allPoints);
+  const gap =
+    timed &&
+    (allPoints.some((point) =>
+      point.series.some(
+        (value, index) =>
+          value === null && (!chosenUnit || measureUnits[index] === chosenUnit),
+      ),
+    ) ||
+      (grain !== undefined &&
+        breakCalendarGaps(allPoints, grain).length > allPoints.length));
+  const shares = spec.type === "pie" || spec.type === "donut";
+  const cartesian =
+    ["column", "stacked-bar", "line", "area"].includes(spec.type) ||
+    columnLayout;
+  const height = shares
+    ? width < 500
+      ? 245
+      : 295
+    : cartesian
+      ? width < 500
+        ? filterByUnit
+          ? 306
+          : 265
+        : compact
+          ? 319
+          : 360
+      : Math.max(150, data.length * (spec.series.length > 1 ? 55 : 35) + 58);
+  const seriesList = width < 500 && !shares && spec.series.length > 1;
+  const option = useMemo(
+    () =>
+      buildBasicChartOptions({
+        points: data,
+        allPoints,
+        spec,
+        columns: result.columns,
+        region: numberLocale,
+        width,
+        compact,
+        verticalGroup: columnLayout,
+        stackedArea: stackArea,
+        visibleUnit: chosenUnit,
+        seriesList,
+        daily: timeBucket === "day",
+        period: calendarRange,
+        copy,
+      }),
+    [
+      data,
+      allPoints,
+      spec,
+      result.columns,
+      numberLocale,
+      width,
+      compact,
+      columnLayout,
+      stackArea,
+      chosenUnit,
+      seriesList,
+      timeBucket,
+      calendarRange,
+      copy,
+    ],
+  );
+  const measure = result.columns.find(
+    (column) => column.name === spec.series[0]?.column,
+  );
+  const total = shares
+    ? data.reduce((sum, point) => sum + (point.series[0] ?? 0), 0)
+    : 0;
+  const ratio = new Intl.NumberFormat(numberLocale, {
+    style: "percent",
+    maximumFractionDigits: 1,
+  });
+  if (
+    incompleteStack &&
+    allPoints.every((point) => point.series.includes(null))
+  )
+    return (
+      <Notice tone="warning">
+        {copy("Không có mốc nào đủ thành phần để xếp chồng.")}
+      </Notice>
+    );
+  return (
+    <div
+      className={shares ? "bi-chart-share-layout" : "bi-chart-native-layout"}
+    >
+      {filterByUnit && (
+        <div className="bi-chart-unit-filter">
+          <Field label={copy("Đơn vị trên biểu đồ")}>
+            <select
+              value={chosenUnit ?? ""}
+              onChange={(event) => setUnitChoice(event.target.value)}
+            >
+              <option value="">{copy("Tất cả đơn vị")}</option>
+              {chartUnits.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unit}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      )}
+      {filterByUnit && !chosenUnit && (
+        <p className="bi-chart-gap-note">
+          {copy("Mỗi trục dùng đơn vị và thang đo riêng.")}
+        </p>
+      )}
+      <RuntimeChart
+        option={option}
+        label={spec.title}
+        height={height}
+        showExport={showExport}
+        seriesList={seriesList}
+      />
+      {incompleteStack ? (
+        <p className="bi-chart-gap-note">
+          {copy("Mốc thiếu thành phần được để trống để tránh hiện tổng thiếu.")}
+        </p>
+      ) : (
+        gap && (
+          <p className="bi-chart-gap-note">
+            {copy("Đường ngắt tại mốc thiếu dữ liệu.")}
+          </p>
+        )
+      )}
+      {shares && (
+        <dl
+          className="bi-chart-shares"
+          aria-label={copy("Tỷ trọng trong kết quả")}
+        >
+          {data.map((point, index) => (
+            <div key={point.index}>
+              <dt>
+                <i style={{ background: colors[index] }} />
+                {point.category}
+              </dt>
+              <dd>
+                <strong>{ratio.format((point.series[0] ?? 0) / total)}</strong>
+                <span>
+                  {[
+                    formatValue(point.original[0], measure, numberLocale),
+                    measure?.unit,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
 export function Visualization({
   spec: input,
   result,
   compact = false,
+  timeBucket,
+  calendarRange,
+  allowShares = true,
+  showRankControl = true,
+  columnLayout = false,
+  hideModes = false,
+  sameMeasure = false,
+  headerAction,
 }: {
   spec: unknown;
   result: QueryResult;
   compact?: boolean;
+  timeBucket?: "day";
+  calendarRange?: { startInclusive: string; endExclusive: string };
+  allowShares?: boolean;
+  showRankControl?: boolean;
+  columnLayout?: boolean;
+  hideModes?: boolean;
+  sameMeasure?: boolean;
+  headerAction?: ReactNode;
 }) {
-  const { t } = useLocale();
+  const copy = useChartCopy();
   const numberLocale = navigator.language || "vi-VN";
-  const gradientId = useId();
-  const original = validateChart(input, result);
-  const inferred = suggestChart(result);
-  const initial = scalarColumn(result)
-    ? inferred
-    : input == null
+  const inspectorId = useId();
+  const previewId = useId();
+  const inferred = useMemo(() => suggestChart(result), [result]);
+  const original = useMemo(
+    () =>
+      input == null
+        ? { spec: inferred }
+        : validateChart(input, result, sameMeasure),
+    [input, inferred, result, sameMeasure],
+  );
+  const [selection, setSelection] = useState<ChartSpec>(() => {
+    if (hideModes) return original.spec;
+    if (scalarColumn(result)) return inferred;
+    if (original.spec.type !== "table" || inferred.type === "table")
+      return original.spec;
+    return result.columns.some((column) => column.semanticRole === "METRIC")
       ? inferred
-      : original.spec;
-  const [selection, setSelection] = useState<ChartSpec>(() =>
-    initial.type !== "table" || inferred.type === "table"
-      ? initial
-      : compact ||
-          !result.columns.some((column) => column.semanticRole === "METRIC")
-        ? { ...initial, x: inferred.x, series: inferred.series }
-        : inferred,
-  );
-  const [fullscreenError, setFullscreenError] = useState("");
-  const [showPreview, setShowPreview] = useState(false);
+      : { ...original.spec, x: inferred.x, series: inferred.series };
+  });
+  const [width, setWidth] = useState(720);
   const [page, setPage] = useState(0);
-  const [narrow, setNarrow] = useState(
-    () => window.matchMedia("(max-width: 640px)").matches,
-  );
+  const [ranked, setRanked] = useState(true);
+  const [stackArea, setStackArea] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [showInspector, setShowInspector] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [notice, setNotice] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const kpiGrid = useRef<HTMLDivElement>(null);
+  const [exportingKpis, setExportingKpis] = useState(false);
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 640px)");
-    const resize = (event: MediaQueryListEvent) => {
-      setNarrow(event.matches);
-      setPage(0);
-    };
-    media.addEventListener("change", resize);
-    return () => media.removeEventListener("change", resize);
+    const element = ref.current;
+    if (!element || !("ResizeObserver" in window)) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0)
+        setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
-  const validated = validateChart(selection, result);
+  useEffect(() => {
+    function onFullscreenChange() {
+      setFullscreen(document.fullscreenElement === ref.current);
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  const validated = useMemo(
+    () => validateChart(selection, result, sameMeasure),
+    [selection, result, sameMeasure],
+  );
   const spec = validated.spec;
-  const numeric = result.columns.filter((column) =>
-    numericTypes.includes(column.dataType),
+  const isBar = ["bar", "grouped-bar", "column", "stacked-bar"].includes(
+    spec.type,
+  );
+  const isPlot = spec.type !== "table" && spec.type !== "number";
+  const isTime = spec.type === "line" || spec.type === "area";
+  const isScalar = spec.type === "number" || Boolean(scalarColumn(result));
+  const x = result.columns.find((column) => column.name === selection.x);
+  const selectedMeasure = result.columns.find(
+    (column) => column.name === selection.series[0]?.column,
+  );
+  const selectedUnit = selectedMeasure?.unit?.trim() ?? "";
+  const measures = result.columns.filter(
+    (column) =>
+      numericTypes.includes(column.dataType) && column.name !== selection.x,
   );
   const axes = result.columns.filter(
+    (column) => column.name !== selectedMeasure?.name,
+  );
+  const matchingMeasures = measures.filter(
     (column) =>
-      !selection.series.some((series) => series.column === column.name),
+      selectedUnit &&
+      column.unit?.trim() === selectedUnit &&
+      column.name !== selectedMeasure?.name,
   );
-  const selectedUnit =
-    result.columns.find((column) => column.name === selection.series[0]?.column)
-      ?.unit || "";
-  const options: ChartType[] = [
-    "number",
-    "bar",
-    "grouped-bar",
-    "line",
-    "area",
-    "pie",
-    "table",
-  ];
-  const labels: Record<ChartType, string> = {
-    table: "Bảng",
-    number: "Số",
-    bar: "Cột",
-    "grouped-bar": "Cột nhóm",
-    line: "Đường",
-    area: "Diện tích",
-    pie: "Tròn",
-  };
-  const available = options.filter(
+  const available = cartesianTypes.filter(
     (type) =>
-      type === "table" ||
-      ((type !== "grouped-bar" || selection.series.length > 1) &&
-        validateChart({ ...selection, type }, result).spec.type === type),
+      (type !== "pie" || allowShares) &&
+      (type !== "grouped-bar" || selection.series.length > 1) &&
+      (type !== "bar" || selection.series.length <= 1) &&
+      validateChart({ ...selection, type }, result, sameMeasure).spec.type ===
+        type,
   );
-  const trend = spec.type === "line" || spec.type === "area";
-  const categoryPageSize = narrow ? 8 : compact ? 14 : 24;
-  const allPoints = chartPoints(result, spec, plotRows(result, spec));
-  const temporal =
-    trend &&
-    allPoints.length > 0 &&
-    allPoints.every((point) => point.time !== null);
-  const paginated = spec.type === "bar" || spec.type === "grouped-bar";
-  // Keep the same baseline and scale when paging through groups.
-  let barMin = 0;
-  let barMax = 0;
-  if (paginated) {
-    for (const point of allPoints) {
-      for (const value of point.series) {
-        if (value !== null && Number.isFinite(value)) {
-          barMin = Math.min(barMin, value);
-          barMax = Math.max(barMax, value);
-        }
-      }
-    }
-  }
-  const lastPage = Math.max(
-    0,
-    Math.ceil(allPoints.length / categoryPageSize) - 1,
+  const points = useMemo(
+    () => chartPoints(result, spec, plotRows(result, spec)),
+    [result, spec],
   );
-  const currentPage = paginated ? Math.min(page, lastPage) : 0;
-  const start = currentPage * categoryPageSize;
-  const data = paginated
-    ? allPoints.slice(start, start + categoryPageSize)
-    : allPoints;
-  const toggleSeries = (name: string, checked: boolean) => {
+  const useRanking =
+    isBar &&
+    ranked &&
+    spec.type !== "stacked-bar" &&
+    spec.type !== "grouped-bar" &&
+    x?.semanticRole !== "TIME" &&
+    !["DATE", "TIMESTAMP"].includes(x?.dataType ?? "");
+  const shareChart = spec.type === "pie" || spec.type === "donut";
+  const allPoints = useMemo(
+    () => (useRanking || shareChart ? rankChartPoints(points) : points),
+    [useRanking, shareChart, points],
+  );
+  const pageSize = width < 420 ? 6 : compact ? 8 : 12;
+  const lastPage = Math.max(0, Math.ceil(points.length / pageSize) - 1);
+  const visiblePage = isBar ? Math.min(page, lastPage) : 0;
+  const start = visiblePage * pageSize;
+  const data = useMemo(
+    () => (isBar ? allPoints.slice(start, start + pageSize) : allPoints),
+    [allPoints, isBar, start, pageSize],
+  );
+  const chooseType = (type: ChartType) => {
     setPage(0);
-    const column = result.columns.find((column) => column.name === name)!;
-    const series = checked
-      ? [...selection.series, { column: name, label: column.label || name }]
-      : selection.series.filter((series) => series.column !== name);
-    const type =
-      series.length > 1 && ["bar", "pie", "number"].includes(selection.type)
-        ? "grouped-bar"
-        : series.length === 1 && selection.type === "grouped-bar"
-          ? "bar"
-          : selection.type;
-    setSelection({ ...selection, series, type });
+    setSelection({ ...selection, type });
   };
-  const dateFormat = new Intl.DateTimeFormat(numberLocale, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  });
-  const axisLabel = (value: string | number) => {
-    if (temporal && typeof value === "number") return dateFormat.format(value);
-    const label = allPoints[Number(value)]?.category ?? String(value);
-    return label.length > 18
-      ? `${Array.from(label).slice(0, 17).join("")}…`
-      : label;
-  };
-  const yLabel = (value: number) =>
-    value.toLocaleString(numberLocale, {
-      notation: "compact",
-      maximumFractionDigits: 2,
+  const chooseFields = (field: string, names: string[]) => {
+    const series = names.map((name) => {
+      const column = result.columns.find((item) => item.name === name)!;
+      return { column: name, label: column.label || column.name };
     });
-  const tooltipValue = (point: ChartPoint | undefined, index: number) => {
-    const column = result.columns.find(
-      (item) => item.name === spec.series[index]?.column,
-    );
-    return formatValue(point?.original[index], column, numberLocale);
+    const chosen = { ...selection, x: field, series };
+    const candidates: ChartType[] = [
+      "line",
+      series.length > 1 ? "grouped-bar" : "bar",
+    ];
+    const type =
+      !validated.reason &&
+      selection.type !== "table" &&
+      validateChart(chosen, result).spec.type === selection.type &&
+      !(selection.type === "bar" && series.length > 1) &&
+      !(selection.type === "grouped-bar" && series.length === 1)
+        ? selection.type
+        : (candidates.find(
+            (kind) =>
+              validateChart({ ...chosen, type: kind }, result).spec.type ===
+              kind,
+          ) ?? "table");
+    setPage(0);
+    setSelection({ ...chosen, type });
   };
-  const renderTooltip = (
-    active: boolean | undefined,
-    point: ChartPoint | undefined,
-  ) =>
-    active && point ? (
-      <div className="chart-tooltip">
-        <strong>{point.category}</strong>
-        {spec.series.map((series, index) => (
-          <div key={series.column}>
-            <span>{series.label}</span>
-            <strong>{tooltipValue(point, index)}</strong>
-          </div>
-        ))}
-      </div>
-    ) : null;
   const exportSvg = () => {
-    const chart = ref.current?.querySelector(".chart-area .recharts-surface");
+    const chart = ref.current?.querySelector(
+      "[data-renderer=echarts] .runtime-chart-surface svg",
+    );
     if (!(chart instanceof SVGSVGElement)) {
-      setFullscreenError(t("Chưa có biểu đồ để tải."));
+      setNotice("Chưa có biểu đồ để tải.");
       return;
     }
     const svg = chart.cloneNode(true) as SVGSVGElement;
     svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    svg.setAttribute("font-family", "sans-serif");
+    const label = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "title",
+    );
+    label.textContent = spec.title;
+    svg.prepend(label);
     downloadText(
       "chart.svg",
       new XMLSerializer().serializeToString(svg),
       "image/svg+xml",
     );
   };
+  const exportKpis = async () => {
+    const grid = kpiGrid.current;
+    if (!grid || exportingKpis) return;
+    setNotice("");
+    setExportingKpis(true);
+    try {
+      const { toPng } = await import("html-to-image");
+      await document.fonts.ready;
+      const image = await toPng(grid, {
+        backgroundColor: "#ffffff",
+        pixelRatio: 2,
+        preferredFontFormat: "woff2",
+        filter: (item) =>
+          !(
+            item instanceof HTMLElement &&
+            (item.tagName === "BUTTON" ||
+              item.getAttribute("role") === "tooltip")
+          ),
+      });
+      const download = document.createElement("a");
+      download.href = image;
+      download.download = "kpis.png";
+      download.click();
+    } catch {
+      setNotice("Không xuất được ảnh chỉ số. Hãy thử lại.");
+    } finally {
+      setExportingKpis(false);
+    }
+  };
+  const toggleFullscreen = async () => {
+    try {
+      if (fullscreen) await document.exitFullscreen();
+      else if (ref.current?.requestFullscreen)
+        await ref.current.requestFullscreen();
+      else setNotice("Trình duyệt không cho phép chế độ toàn màn hình.");
+    } catch {
+      setNotice("Trình duyệt không cho phép chế độ toàn màn hình.");
+    }
+  };
+
   return (
     <div
       ref={ref}
-      className={`visualization ${compact ? "compact" : ""} ${scalarColumn(result) ? "scalar-visualization" : ""}`}
+      className={`visualization bi-chart ${compact ? "compact" : ""}`}
     >
-      <div className="chart-layout">
-        <section className="chart-main">
-          {(!compact || spec.type !== "number") && (
-            <div className="chart-header">
-              {!compact && (
-                <h3>
-                  <BarChart3 size={19} />
-                  {t(spec.title)}
-                </h3>
-              )}
-              {spec.type !== "number" && (
-                <Button
-                  title={t("Toàn màn hình")}
-                  onClick={() =>
-                    void ref.current
-                      ?.requestFullscreen?.()
-                      .catch(() =>
-                        setFullscreenError(
-                          t("Trình duyệt không cho phép chế độ toàn màn hình."),
-                        ),
-                      )
-                  }
-                >
-                  <Maximize2 size={16} />
-                  <span>{t("Toàn màn hình")}</span>
-                </Button>
+      {!compact && (
+        <header className="bi-chart-header">
+          <div className="bi-chart-heading">
+            <span className="bi-chart-icon">
+              <BarChart3 size={20} aria-hidden="true" />
+            </span>
+            <div>
+              <h3>
+                {copy(
+                  original.spec.type === "table" && spec.type !== "table"
+                    ? spec.title
+                    : original.spec.title || "Biểu đồ kết quả",
+                )}
+              </h3>
+              {x && spec.type !== "table" && (
+                <p>
+                  {selectedMeasure?.label || selectedMeasure?.name} ·{" "}
+                  {x.label || x.name}
+                </p>
               )}
             </div>
-          )}
-          {available.length > 1 && (
-            <div className="chart-switcher" aria-label={t("Loại hiển thị")}>
+          </div>
+          <div className="bi-chart-header-actions">
+            {selectedUnit && spec.type !== "table" && (
+              <span className="bi-chart-unit">{selectedUnit}</span>
+            )}
+            {headerAction}
+          </div>
+        </header>
+      )}
+      {!hideModes &&
+        !isScalar &&
+        (available.length > 0 ||
+          (!compact && axes.length > 0 && measures.length > 0)) && (
+          <div className="bi-chart-toolbar">
+            <div
+              className="bi-chart-switcher"
+              role="group"
+              aria-label={copy("Loại hiển thị")}
+            >
               {available.map((type) => (
                 <Button
                   key={type}
-                  variant={spec.type === type ? "primary" : "secondary"}
                   aria-pressed={spec.type === type}
-                  onClick={() => {
-                    setPage(0);
-                    setSelection({ ...selection, type });
-                  }}
+                  onClick={() => chooseType(type)}
                 >
-                  {t(labels[type])}
+                  {copy(chartLabels[type])}
                 </Button>
               ))}
-            </div>
-          )}
-          {(validated.reason || original.reason) && (
-            <Notice tone="warning">
-              {t(validated.reason ?? original.reason ?? "")}
-            </Notice>
-          )}
-          {fullscreenError && <Notice>{fullscreenError}</Notice>}
-          {spec.type === "table" ? (
-            <SnapshotTable result={result} />
-          ) : spec.type === "number" ? (
-            <div className="number-chart">
-              <small>{spec.series[0].label}</small>
-              <strong>
-                {formatValue(
-                  result.rows[0]?.[spec.series[0].column],
-                  result.columns.find(
-                    (column) => column.name === spec.series[0].column,
-                  ),
-                  numberLocale,
-                )}
-              </strong>
-              <span>
-                {result.columns.find(
-                  (column) => column.name === spec.series[0].column,
-                )?.unit || t("Giá trị trả về từ warehouse")}
-              </span>
-              <CopyButton
-                text={String(result.rows[0]?.[spec.series[0].column] ?? "NULL")}
-                label={t("Sao chép giá trị gốc")}
-              />
-            </div>
-          ) : data.length ? (
-            <>
-              <div
-                className="chart-area chart-canvas"
-                aria-label={t(spec.title)}
+              <Button
+                aria-pressed={spec.type === "table"}
+                onClick={() => chooseType("table")}
               >
-                <ResponsiveContainer width="100%" height="100%">
-                  {spec.type === "pie" ? (
-                    <PieChart>
-                      <Pie
-                        data={data}
-                        dataKey={(point: ChartPoint) => point.series[0]}
-                        nameKey="category"
-                        outerRadius="75%"
-                        paddingAngle={2}
-                        isAnimationActive={false}
-                      >
-                        {data.map((_, index) => (
-                          <Cell
-                            key={index}
-                            fill={colors[index % colors.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        content={({ active, payload }) =>
-                          renderTooltip(active, payload?.[0]?.payload)
-                        }
-                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
-                      />
-                      {data.length <= 12 && (
-                        <Legend
-                          wrapperStyle={{ paddingTop: 12, fontSize: 12 }}
-                        />
-                      )}
-                    </PieChart>
-                  ) : spec.type === "line" ? (
-                    <LineChart
-                      data={data}
-                      margin={{ top: 20, right: 20, left: 10, bottom: 15 }}
-                    >
-                      <CartesianGrid stroke="#e5edf8" strokeDasharray="3 3" />
-                      <XAxis
-                        dataKey={temporal ? "time" : "index"}
-                        type={temporal ? "number" : "category"}
-                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
-                        scale={temporal ? "time" : "auto"}
-                        tickFormatter={axisLabel}
-                        tickMargin={10}
-                        stroke="#8191ac"
-                        tick={{ fontSize: 11 }}
-                        minTickGap={20}
-                      />
-                      <YAxis
-                        stroke="#8191ac"
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={yLabel}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) =>
-                          renderTooltip(active, payload?.[0]?.payload)
-                        }
-                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
-                      />
-                      <Legend wrapperStyle={{ paddingTop: 12, fontSize: 12 }} />
-                      {spec.series.map((series, index) => (
-                        <Line
-                          key={series.column}
-                          type="linear"
-                          dataKey={(point: ChartPoint) => point.series[index]}
-                          name={series.label}
-                          stroke={colors[index % colors.length]}
-                          strokeWidth={2.5}
-                          dot={data.length < 30}
-                          connectNulls={false}
-                          isAnimationActive={false}
-                        />
-                      ))}
-                    </LineChart>
-                  ) : spec.type === "area" ? (
-                    <AreaChart
-                      data={data}
-                      margin={{ top: 20, right: 20, left: 10, bottom: 15 }}
-                    >
-                      <CartesianGrid stroke="#e5edf8" strokeDasharray="3 3" />
-                      <XAxis
-                        dataKey={temporal ? "time" : "index"}
-                        type={temporal ? "number" : "category"}
-                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
-                        scale={temporal ? "time" : "auto"}
-                        tickFormatter={axisLabel}
-                        tickMargin={10}
-                        tick={{ fontSize: 11 }}
-                        minTickGap={20}
-                      />
-                      <YAxis tick={{ fontSize: 11 }} tickFormatter={yLabel} />
-                      <Tooltip
-                        content={({ active, payload }) =>
-                          renderTooltip(active, payload?.[0]?.payload)
-                        }
-                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
-                      />
-                      <Legend wrapperStyle={{ paddingTop: 12, fontSize: 12 }} />
-                      {spec.series.map((series, index) => (
-                        <Area
-                          key={series.column}
-                          type="linear"
-                          dataKey={(point: ChartPoint) => point.series[index]}
-                          name={series.label}
-                          stroke={colors[index % colors.length]}
-                          fill={colors[index % colors.length]}
-                          fillOpacity={0.14}
-                          isAnimationActive={false}
-                        />
-                      ))}
-                    </AreaChart>
-                  ) : (
-                    <BarChart
-                      accessibilityLayer
-                      data={data}
-                      barCategoryGap="24%"
-                      margin={{ top: 20, right: 20, left: 10, bottom: 15 }}
-                    >
-                      <CartesianGrid vertical={false} stroke="#e5edf8" />
-                      <XAxis
-                        dataKey={temporal ? "time" : "index"}
-                        type={temporal ? "number" : "category"}
-                        domain={temporal ? ["dataMin", "dataMax"] : undefined}
-                        scale={temporal ? "time" : "auto"}
-                        tickFormatter={axisLabel}
-                        tickMargin={10}
-                        tick={{ fontSize: 11 }}
-                        minTickGap={14}
-                        stroke="#8191ac"
-                      />
-                      <YAxis
-                        tick={{ fontSize: 11 }}
-                        stroke="#8191ac"
-                        tickFormatter={yLabel}
-                        domain={[barMin, barMin === barMax ? 1 : barMax]}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) =>
-                          renderTooltip(active, payload?.[0]?.payload)
-                        }
-                        cursor={{ fill: "#dbeafe", fillOpacity: 0.35 }}
-                      />
-                      <Legend
-                        wrapperStyle={{ paddingTop: 12, fontSize: 12 }}
-                        content={() => (
-                          <ul className="chart-legend">
-                            {spec.series.map((series, index) => (
-                              <li key={series.column}>
-                                <i
-                                  style={{
-                                    background: colors[index % colors.length],
-                                  }}
-                                />
-                                {series.label}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      />
-                      <defs>
-                        {spec.series.map((series, index) => (
-                          <linearGradient
-                            key={series.column}
-                            id={`${gradientId}-${index}`}
-                            x1="0%"
-                            y1="0%"
-                            x2="0%"
-                            y2="100%"
-                          >
-                            <stop
-                              offset="0%"
-                              stopColor={colors[index % colors.length]}
-                            />
-                            <stop
-                              offset="100%"
-                              stopColor={colors[index % colors.length]}
-                              stopOpacity="0.62"
-                            />
-                          </linearGradient>
-                        ))}
-                      </defs>
-                      <ReferenceLine y={0} stroke="#9cb1d0" />
-                      {spec.series.map((series, index) => (
-                        <Bar
-                          key={series.column}
-                          dataKey={(point: ChartPoint) => point.series[index]}
-                          name={series.label}
-                          fill={`url(#${gradientId}-${index})`}
-                          radius={[4, 4, 0, 0]}
-                          maxBarSize={68}
-                          isAnimationActive={false}
-                        />
-                      ))}
-                    </BarChart>
-                  )}
-                </ResponsiveContainer>
-              </div>
-              <div className="chart-footer">
-                <p className="chart-caption" role="status">
-                  {t("Dòng trên biểu đồ")}{" "}
-                  <strong>
-                    {start + 1}–{start + data.length}
-                  </strong>{" "}
-                  / {result.returnedRowCount.toLocaleString(numberLocale)}
-                  {result.truncated
-                    ? ` · ${t("Kết quả đã được giới hạn")}`
-                    : ""}
-                </p>
-                {paginated && lastPage > 0 && (
-                  <div
-                    className="inline-actions"
-                    role="group"
-                    aria-label={t("Phạm vi biểu đồ")}
-                  >
-                    <Button
-                      disabled={currentPage === 0}
-                      onClick={() => setPage(currentPage - 1)}
-                    >
-                      {t("Nhóm trước")}
-                    </Button>
-                    <Button
-                      disabled={currentPage === lastPage}
-                      onClick={() => setPage(currentPage + 1)}
-                    >
-                      {t("Nhóm sau")}
-                    </Button>
-                  </div>
-                )}
-              </div>
-              {!compact && (
-                <div className="chart-preview">
-                  <div className="inline-actions">
-                    <Button
-                      aria-expanded={showPreview}
-                      onClick={() => setShowPreview(!showPreview)}
-                    >
-                      {showPreview
-                        ? t("Ẩn bảng xem trước")
-                        : t("Xem dữ liệu biểu đồ")}
-                    </Button>
-                    <Button onClick={exportSvg}>
-                      <Download size={16} />
-                      {t("Tải biểu đồ SVG")}
-                    </Button>
-                  </div>
-                  {showPreview && <SnapshotTable result={result} />}
-                </div>
-              )}
-            </>
-          ) : (
-            <Empty />
-          )}
-        </section>
-        {!compact && !scalarColumn(result) && spec.type !== "number" && (
-          <aside className="chart-inspector">
-            <h3>
-              <SlidersHorizontal size={18} />
-              {t("Thiết lập biểu đồ")}
-            </h3>
-            <Field label={t("Cột trục X")}>
-              <select
-                value={selection.x || ""}
-                onChange={(event) => {
-                  setPage(0);
-                  setSelection({ ...selection, x: event.target.value });
-                }}
+                {copy(chartLabels.table)}
+              </Button>
+            </div>
+            {!compact && axes.length > 0 && measures.length > 0 && (
+              <Button
+                className="bi-chart-settings-button"
+                aria-expanded={showInspector}
+                aria-controls={inspectorId}
+                onClick={() => setShowInspector(!showInspector)}
               >
-                <option value="">{t("Chọn trục phân tích")}</option>
-                {axes.map((column) => (
-                  <option key={column.name} value={column.name}>
-                    {column.label || column.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="field series-options">
-              <span>{t("Chuỗi dữ liệu")}</span>
-              {numeric.map((column, index) => {
+                <SlidersHorizontal size={16} aria-hidden="true" />{" "}
+                {copy("Thiết lập biểu đồ")}
+              </Button>
+            )}
+          </div>
+        )}
+      {!compact && (
+        <div
+          className="bi-chart-settings"
+          id={inspectorId}
+          hidden={!showInspector}
+        >
+          <Field label={copy("Cột phân tích")}>
+            <select
+              value={selection.x ?? ""}
+              onChange={(event) =>
+                chooseFields(
+                  event.target.value,
+                  selection.series
+                    .filter((series) => series.column !== event.target.value)
+                    .map((series) => series.column),
+                )
+              }
+            >
+              <option value="">{copy("Chọn trục phân tích")}</option>
+              {axes.map((column) => (
+                <option key={column.name} value={column.name}>
+                  {column.label || column.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label={copy("Chỉ số chính")}>
+            <select
+              value={selectedMeasure?.name ?? ""}
+              onChange={(event) =>
+                chooseFields(
+                  selection.x ?? "",
+                  event.target.value ? [event.target.value] : [],
+                )
+              }
+            >
+              <option value="">{copy("Chọn một chỉ số")}</option>
+              {measures.map((column) => (
+                <option key={column.name} value={column.name}>
+                  {column.label || column.name}
+                  {column.unit ? ` (${column.unit})` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {matchingMeasures.length > 0 && (
+            <fieldset className="bi-chart-series">
+              <legend>{copy("Chỉ số cùng đơn vị")}</legend>
+              {matchingMeasures.map((column) => {
                 const selected = selection.series.some(
                   (series) => series.column === column.name,
                 );
-                const compatible = Boolean(
-                  column.unit?.trim() &&
-                  selectedUnit.trim() &&
-                  column.unit.trim() === selectedUnit.trim(),
-                );
                 return (
-                  <label
-                    className="series-option"
-                    key={column.name}
-                    title={
-                      !compatible && !selected
-                        ? t("Đơn vị khác hoặc chưa được xác định")
-                        : ""
-                    }
-                  >
+                  <label key={column.name} className="series-option">
                     <input
                       type="checkbox"
                       checked={selected}
-                      disabled={
-                        (!selected &&
-                          !compatible &&
-                          selection.series.length > 0) ||
-                        column.name === selection.x
-                      }
-                      onChange={(event) =>
-                        toggleSeries(column.name, event.target.checked)
-                      }
+                      disabled={!selected && selection.series.length >= 4}
+                      onChange={(event) => {
+                        const remaining = selection.series
+                          .filter((series) => series.column !== column.name)
+                          .map((series) => series.column);
+                        chooseFields(
+                          selection.x ?? "",
+                          event.target.checked
+                            ? [...remaining, column.name]
+                            : remaining,
+                        );
+                      }}
                     />
-                    <i style={{ background: colors[index % colors.length] }} />
-                    <span>
-                      {column.label || column.name}
-                      <small>
-                        {column.dataType}
-                        {column.unit ? ` · ${column.unit}` : ""}
-                      </small>
-                    </span>
+                    <span>{column.label || column.name}</span>
                   </label>
                 );
               })}
+            </fieldset>
+          )}
+        </div>
+      )}
+      {notice && <Notice tone="warning">{copy(notice)}</Notice>}
+      {spec.type === "table" && (validated.reason || original.reason) && (
+        <Notice tone="warning">
+          {copy(validated.reason ?? original.reason ?? "")}
+        </Notice>
+      )}
+      {spec.type === "table" ? (
+        <SnapshotTable result={result} />
+      ) : spec.type === "number" ? (
+        <>
+          <div className="bi-kpi-grid" ref={kpiGrid}>
+            {spec.series.map((series) => {
+              const column = result.columns.find(
+                (item) => item.name === series.column,
+              );
+              const value = result.rows[0]?.[series.column];
+              const display =
+                value == null
+                  ? copy("Chưa có số liệu")
+                  : formatValue(value, column, numberLocale);
+              return (
+                <KpiTooltip
+                  key={series.column}
+                  className="number-chart bi-chart-kpi"
+                  label={series.label}
+                  value={display}
+                  unit={value == null ? undefined : column?.unit}
+                >
+                  <small className="bi-kpi-label">{series.label}</small>
+                  <div className="bi-kpi-reading">
+                    <strong
+                      className={
+                        value == null ? "bi-chart-kpi-empty" : undefined
+                      }
+                    >
+                      {display}
+                    </strong>
+                    {value != null && column?.unit && (
+                      <span className="bi-kpi-unit">{column.unit}</span>
+                    )}
+                    <CopyButton
+                      text={String(value ?? "NULL")}
+                      label={copy("Sao chép giá trị gốc")}
+                      iconOnly
+                    />
+                  </div>
+                </KpiTooltip>
+              );
+            })}
+          </div>
+          {(!compact || hideModes) && (
+            <div className="runtime-chart-actions">
+              <Button onClick={exportKpis} disabled={exportingKpis}>
+                <Download size={15} aria-hidden="true" />
+                {copy(
+                  exportingKpis ? "Đang tạo ảnh chỉ số…" : "Tải ảnh chỉ số",
+                )}
+              </Button>
             </div>
-            <div className="chart-info">
-              <BarChart3 size={19} />
-              <p>
-                {t("Nhiều chuỗi chỉ hiển thị cùng nhau khi có cùng đơn vị.")}
-              </p>
-            </div>
-            {spec.type !== "table" && (
-              <dl className="chart-facts">
-                <dt>{t("Loại hiển thị")}</dt>
-                <dd>{t(labels[spec.type])}</dd>
-                <dt>{t("Đơn vị")}</dt>
-                <dd>{selectedUnit || "—"}</dd>
-                <dt>{t("Số dòng kết quả")}</dt>
-                <dd>{result.returnedRowCount.toLocaleString(numberLocale)}</dd>
-              </dl>
+          )}
+        </>
+      ) : data.length > 0 ? (
+        <figure
+          className={`bi-chart-figure ${isTime ? "bi-chart-figure--trend" : ""}`}
+          aria-label={copy(spec.title)}
+        >
+          <div className="bi-chart-meta">
+            {spec.series.length === 1 &&
+              spec.type !== "pie" &&
+              spec.type !== "donut" && (
+                <ul className="bi-chart-series-legend">
+                  {spec.series.map((series, index) => (
+                    <li key={series.column}>
+                      <i style={{ background: colors[index] }} />
+                      {series.label}
+                      {compact && spec.series.length === 1 && selectedUnit && (
+                        <span className="bi-chart-series-unit">
+                          {selectedUnit}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            {spec.type === "area" && spec.series.length > 1 && (
+              <Button
+                className="bi-chart-order"
+                aria-pressed={stackArea}
+                onClick={() => setStackArea(!stackArea)}
+              >
+                {copy("Chồng theo tổng")}
+              </Button>
             )}
-            {spec.reason && <p className="muted">{spec.reason}</p>}
-          </aside>
-        )}
-      </div>
+            {showRankControl &&
+              isBar &&
+              points.length > 1 &&
+              x?.semanticRole !== "TIME" &&
+              !["DATE", "TIMESTAMP"].includes(x?.dataType ?? "") && (
+                <Button
+                  className="bi-chart-order"
+                  aria-pressed={ranked}
+                  onClick={() => {
+                    setRanked(!ranked);
+                    setPage(0);
+                  }}
+                >
+                  {copy(ranked ? "Xếp hạng" : "Thứ tự truy vấn")}
+                </Button>
+              )}
+            {compact && spec.series.length > 6 && (
+              <Button className="bi-chart-expand" onClick={toggleFullscreen}>
+                <Maximize2 size={16} aria-hidden="true" />
+                {copy(fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình")}
+              </Button>
+            )}
+          </div>
+          <ChartPlot
+            data={data}
+            allPoints={allPoints}
+            spec={spec}
+            result={result}
+            width={width}
+            compact={compact}
+            timeBucket={timeBucket}
+            calendarRange={calendarRange}
+            columnLayout={columnLayout}
+            stackArea={spec.type === "area" && stackArea}
+            showExport={hideModes}
+            numberLocale={numberLocale}
+          />
+          <figcaption className="bi-chart-footer">
+            <p role="status">
+              {copy("Dòng trên biểu đồ")}{" "}
+              <strong>
+                {start + 1}–{start + data.length}
+              </strong>{" "}
+              / {result.returnedRowCount.toLocaleString(numberLocale)}
+              {(result.truncated ||
+                points.length < result.returnedRowCount) && (
+                <> · {copy("Biểu đồ đang dùng phần kết quả đã tải.")}</>
+              )}
+            </p>
+            {isBar && lastPage > 0 && (
+              <div
+                className="bi-chart-pages"
+                role="group"
+                aria-label={copy("Phạm vi biểu đồ")}
+              >
+                <Button
+                  title={copy("Nhóm trước")}
+                  aria-label={copy("Nhóm trước")}
+                  disabled={visiblePage === 0}
+                  onClick={() => setPage(visiblePage - 1)}
+                >
+                  <ArrowLeft size={16} />
+                </Button>
+                <span>
+                  {visiblePage + 1} / {lastPage + 1}
+                </span>
+                <Button
+                  title={copy("Nhóm sau")}
+                  aria-label={copy("Nhóm sau")}
+                  disabled={visiblePage === lastPage}
+                  onClick={() => setPage(visiblePage + 1)}
+                >
+                  <ArrowRight size={16} />
+                </Button>
+              </div>
+            )}
+          </figcaption>
+        </figure>
+      ) : (
+        <Empty />
+      )}
+      {!compact && isPlot && (
+        <div className="bi-chart-actions">
+          <Button
+            aria-expanded={showPreview}
+            aria-controls={previewId}
+            onClick={() => setShowPreview(!showPreview)}
+          >
+            <Table2 size={16} aria-hidden="true" />{" "}
+            {copy(showPreview ? "Ẩn bảng xem trước" : "Xem dữ liệu biểu đồ")}
+          </Button>
+          <div className="bi-chart-action-group">
+            <Button onClick={exportSvg}>
+              <Download size={16} aria-hidden="true" />
+              {copy("Tải biểu đồ SVG")}
+            </Button>
+            <Button onClick={() => void toggleFullscreen()}>
+              <Maximize2 size={16} aria-hidden="true" />
+              {copy(fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình")}
+            </Button>
+          </div>
+        </div>
+      )}
+      {!compact && (
+        <div id={previewId} hidden={!showPreview || !isPlot}>
+          {showPreview && isPlot && <SnapshotTable result={result} />}
+        </div>
+      )}
     </div>
   );
 }

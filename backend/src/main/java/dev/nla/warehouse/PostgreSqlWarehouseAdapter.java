@@ -20,7 +20,7 @@ public final class PostgreSqlWarehouseAdapter extends JdbcWarehouseAdapter {
 
   protected String jdbcUrl(Map<String, Object> w) {
     return "jdbc:postgresql://"
-        + Json.str(w, "host")
+        + host(w)
         + ":"
         + w.get("port")
         + "/"

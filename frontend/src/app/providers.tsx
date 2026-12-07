@@ -31,6 +31,13 @@ const en: Record<string, string> = {
   "Thử thay đổi bộ lọc hoặc chọn một dataset khác.":
     "Try changing the filters or selecting another dataset.",
   "Đã sao chép": "Copied",
+  "Không sao chép được.": "Could not copy.",
+  "Các trang snapshot không nhất quán. Không thể vẽ biểu đồ đầy đủ.":
+    "The result pages are inconsistent. The chart requires a complete result.",
+  "Snapshot vượt giới hạn 5 MiB của biểu đồ. Xem bảng hoặc xuất CSV để giữ dữ liệu đầy đủ.":
+    "This snapshot exceeds the 5 MiB chart limit. Use the table or CSV export for the full result.",
+  "Biểu đồ hiển thị tối đa 1.000 dòng snapshot. Xem bảng hoặc xuất CSV để đọc các dòng còn lại.":
+    "Charts display up to 1,000 snapshot rows. Use the table or CSV export to read the remaining rows.",
   "Tìm trong kết quả": "Search results",
   "Tìm kiếm trong kết quả…": "Search within results…",
   "Dữ liệu kết quả": "Result data",
