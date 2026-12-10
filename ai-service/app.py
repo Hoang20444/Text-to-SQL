@@ -1428,17 +1428,25 @@ class OpenAICompatibleModelClient:
                         request.sqlDialect,
                         authorized_context=request.semanticContext,
                     )
-                outputs = tuple(ast.named_selects)
+                outputs = tuple(ast.named_selects) if isinstance(ast, exp.Query) else ()
                 if use_compact_chart:
                     for scope in traverse_scope(ast):
                         cte = [source for _, source in scope.selected_sources.values()]
                         if len(cte) != 1 or not isinstance(cte[0], Scope):
                             continue
-                        source_outputs = cte[0].outer_columns or cte[0].expression.named_selects
+                        cte_expr = cte[0].expression
+                        source_outputs = cte[0].outer_columns or (
+                            cte_expr.named_selects if isinstance(cte_expr, exp.Query) else ()
+                        )
                         if "*" in source_outputs:
                             continue
                         visible = {name.casefold() for name in source_outputs}
-                        projected = {name.casefold() for name in scope.expression.named_selects}
+                        scope_expr = scope.expression
+                        projected = (
+                            {name.casefold() for name in scope_expr.named_selects}
+                            if isinstance(scope_expr, exp.Query)
+                            else set()
+                        )
                         alias_clauses = tuple(
                             scope.expression.args.get(key) for key in ("order", "group", "having")
                         )

@@ -10,6 +10,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -206,7 +207,7 @@ class DatasetKnowledge:
             ):
                 raise KnowledgeError("The configured knowledge index quota is full.")
             generation = uuid4().hex[:16]
-            state = {"fingerprint": self.fingerprint, "generation": generation}
+            state: dict[str, Any] = {"fingerprint": self.fingerprint, "generation": generation}
             try:
                 retained = []
                 if previous and previous.get("fingerprint") == self.fingerprint:
