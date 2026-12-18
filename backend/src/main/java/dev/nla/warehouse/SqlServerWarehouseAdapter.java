@@ -20,7 +20,7 @@ public final class SqlServerWarehouseAdapter extends JdbcWarehouseAdapter {
 
   protected String jdbcUrl(Map<String, Object> w) {
     return "jdbc:sqlserver://"
-        + Json.str(w, "host")
+        + host(w)
         + ":"
         + w.get("port")
         + ";databaseName="
@@ -28,5 +28,11 @@ public final class SqlServerWarehouseAdapter extends JdbcWarehouseAdapter {
         + ";encrypt="
         + tls
         + ";trustServerCertificate=false;loginTimeout=5;socketTimeout=20000;applicationIntent=ReadOnly";
+  }
+
+  /** Writers must not be routed to a read-only replica. */
+  @Override
+  protected String jdbcWriterUrl(Map<String, Object> w) {
+    return jdbcUrl(w).replace("applicationIntent=ReadOnly", "applicationIntent=ReadWrite");
   }
 }

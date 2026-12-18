@@ -42,6 +42,38 @@ class SqlGuardTest {
     return guard.validate(sql, "POSTGRESQL", tables);
   }
 
+  /** T-5.3.2: a loaded table lives in nla_import, outside the session's default schema. */
+  @ParameterizedTest
+  @ValueSource(strings = {"POSTGRESQL", "MYSQL", "SQL_SERVER"})
+  void unqualifiedTablesAreBoundToTheirDatasetSchema(String engine) {
+    var imported =
+        List.of(
+            Json.obj(
+                "schema",
+                "nla_import",
+                "name",
+                "sales_mart",
+                "columns",
+                List.of(Json.obj("name", "region"), Json.obj("name", "revenue"))));
+    String sql =
+        guard
+            .validate(
+                "SELECT region, SUM(revenue) AS total FROM sales_mart GROUP BY region",
+                engine,
+                imported)
+            .sql();
+    String expected =
+        switch (engine) {
+          case "MYSQL" -> "FROM `nla_import`.sales_mart";
+          case "SQL_SERVER" -> "FROM [nla_import].sales_mart";
+          default -> "FROM \"nla_import\".sales_mart";
+        };
+    assertThat(sql).contains(expected);
+    // An explicit schema is left as written.
+    assertThat(guard.validate("SELECT region FROM nla_import.sales_mart", engine, imported).sql())
+        .contains("FROM nla_import.sales_mart");
+  }
+
   @Test
   void aggregateReturnsSourceTables() {
     var result =

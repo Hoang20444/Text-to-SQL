@@ -87,7 +87,7 @@ export async function request<T>(
 }
 async function transport(
   path: string,
-  options: RequestOptions,
+  options: RequestOptions & { accept?: string },
 ): Promise<Response> {
   const controller = new AbortController();
   let timedOut = false;
@@ -104,7 +104,7 @@ async function transport(
     if (controller.signal.aborted)
       throw new DOMException("Aborted", "AbortError");
     const headers: Record<string, string> = {
-      Accept: "application/json",
+      Accept: options.accept ?? "application/json",
       "X-Correlation-ID": correlationId,
     };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -229,6 +229,7 @@ export async function requestEmpty(
 export async function downloadCsv(queryId: string, signal?: AbortSignal) {
   const response = await transport(`/query/${encodeId(queryId)}/export.csv`, {
     signal,
+    accept: "text/csv, application/json",
   });
   if (!response.headers.get("content-type")?.toLowerCase().includes("text/csv"))
     throw new ApiError("INVALID_RESPONSE", "API không trả về file CSV hợp lệ.");

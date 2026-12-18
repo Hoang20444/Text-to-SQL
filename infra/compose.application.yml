@@ -1,0 +1,91 @@
+# Whole application in containers (T-8.3.2). Start it with `python infra/local/compose.py up`.
+# The databases (infra/compose.databases.yml), Keycloak (infra/compose.auth.yml) and a local
+# Ollama keep running on the host; the containers reach their published ports through
+# host.docker.internal. Env files are generated, private and ignored by Git.
+name: nla-app
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  backend:
+    <<: *hardening
+    image: nla/backend:local
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    env_file: ../.local/compose-app/backend.env
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:${NLA_COMPOSE_API_PORT:-8085}:8080"]
+    volumes:
+      - ../.local/compose-app/mysql-public-key.pem:/run/nla/mysql-public-key.pem:ro
+      - app-uploads:/var/lib/nla/uploads
+    tmpfs: ["/tmp:uid=10001,gid=10001,mode=1700"]
+    depends_on:
+      python-ai:
+        condition: service_healthy
+      file-service:
+        condition: service_healthy
+
+  python-ai:
+    <<: *hardening
+    image: nla/python-ai:local
+    build:
+      context: ..
+      dockerfile: ai-service/Dockerfile
+    env_file: ../.local/compose-app/ai.env
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - app-knowledge:/var/lib/nla/knowledge
+    tmpfs: ["/tmp:uid=10001,gid=10001,mode=1700"]
+    healthcheck:
+      test: ["CMD", "python", "/app/ai-health.py"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+
+  file-service:
+    <<: *hardening
+    image: nla/file-service:local
+    build:
+      context: ..
+      dockerfile: file-service/Dockerfile
+    env_file: ../.local/compose-app/file-service.env
+    tmpfs: ["/tmp:uid=10001,gid=10001,mode=1700,size=268435456"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8011/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 15
+
+  frontend:
+    <<: *hardening
+    image: nla/frontend:local
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        OIDC_AUTHORITY: ${OIDC_ISSUER_URI:-http://127.0.0.1:8180/realms/nla}
+        OIDC_CLIENT_ID: nla-web
+        OIDC_ALLOW_HTTP_LOOPBACK: "true"
+    ports: ["127.0.0.1:${NLA_COMPOSE_WEB_PORT:-4173}:8080"]
+    tmpfs: ["/tmp:uid=101,gid=101,mode=1700"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  app-uploads:
+  app-knowledge:

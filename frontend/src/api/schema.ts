@@ -29,7 +29,8 @@ export const WarehouseSchema = z.object({
   database: z.string().optional(),
   defaultSchema: z.string().nullable().optional(),
   username: z.string().optional(),
-  ingestionUsername: z.string().optional(),
+  importUsername: z.string().nullish(),
+  ingestionUsername: z.string().nullish(),
   createdAt: time.optional(),
   updatedAt: time.optional(),
 });
@@ -62,6 +63,7 @@ export const QueryRequestSchema = z
       ),
     mode: ModeSchema.optional(),
     providerId: id.optional(),
+    followUpQueryId: id.max(200).optional(),
   })
   .refine(
     (value) => !value.providerId || value.mode === "API",
@@ -131,14 +133,35 @@ export const ResultSchema = z
       }
   });
 export type QueryResult = z.infer<typeof ResultSchema>;
-export const ChartTypeSchema = z.enum([
+export const BasicChartTypeSchema = z.enum([
   "table",
   "number",
   "bar",
+  "column",
   "grouped-bar",
+  "stacked-bar",
   "line",
   "area",
   "pie",
+  "donut",
+]);
+export type BasicChartType = z.infer<typeof BasicChartTypeSchema>;
+export const ChartTypeSchema = z.enum([
+  ...BasicChartTypeSchema.options,
+  "scatter",
+  "histogram",
+  "heatmap",
+  "bubble",
+  "combo",
+  "treemap",
+  "waterfall",
+  "pareto",
+  "box",
+  "funnel",
+  "bump",
+  "candlestick",
+  "anomaly",
+  "calendar",
 ]);
 export type ChartType = z.infer<typeof ChartTypeSchema>;
 export const ChartSchema = z.object({
@@ -147,7 +170,14 @@ export const ChartSchema = z.object({
   x: z.string().optional(),
   series: z.array(z.object({ column: id, label: z.string() })),
   reason: z.string().optional(),
+  group: id.optional(),
+  order: id.optional(),
+  bins: z.number().int().min(2).max(40).optional(),
 });
+export const BasicChartSchema = ChartSchema.extend({
+  type: BasicChartTypeSchema,
+});
+export type BasicChartSpec = z.infer<typeof BasicChartSchema>;
 export type ChartSpec = z.infer<typeof ChartSchema>;
 export const QueryStatusSchema = z.enum([
   "RUNNING",
@@ -157,8 +187,16 @@ export const QueryStatusSchema = z.enum([
   "QUERY_ERROR",
   "TIMEOUT",
 ]);
+const VersionDriftSchema = z.object({
+  schemaChanged: z.boolean(),
+  semanticChanged: z.boolean(),
+  currentSchemaVersion: z.string().nullable(),
+  currentSemanticVersion: z.string().nullable(),
+});
 export const QuerySummarySchema = z.object({
+  versionDrift: VersionDriftSchema.optional(),
   queryId: id,
+  followUpQueryId: id.nullable().optional(),
   provider: ProviderSnapshotSchema.nullable().default(null),
   correlationId: id,
   warehouseId: id,
@@ -610,6 +648,7 @@ export const FileRunRequestSchema = z.strictObject({
 export const EvaluationMetricsSchema = z.object({
   totalCases: count,
   completedCases: count,
+  passedCases: count.optional(),
   executionSuccessRate: rate,
   resultEquivalenceRate: rate,
   invalidSqlRejectionRate: rate,
@@ -619,6 +658,13 @@ export const EvaluationMetricsSchema = z.object({
   denominators: z.record(z.string(), count),
 });
 export const EvaluationRunSchema = z.object({
+  suiteId: id.optional(),
+  suiteVersion: id.optional(),
+  suiteName: z.string().optional(),
+  suiteDigest: id.optional(),
+  schemaVersion: id.optional(),
+  semanticVersion: id.optional(),
+  mode: z.enum(["AUTO", "API", "DETERMINISTIC"]).optional(),
   error: ErrorBodySchema.nullable().default(null),
   runId: id,
   warehouseId: id,
@@ -631,7 +677,13 @@ export const EvaluationRunSchema = z.object({
   metrics: EvaluationMetricsSchema,
 });
 export type EvaluationRun = z.infer<typeof EvaluationRunSchema>;
+export const EvaluationCaseKindSchema = z.enum([
+  "ANALYSIS",
+  "REFUSAL",
+  "FOLLOW_UP",
+]);
 export const EvaluationCaseSchema = z.object({
+  kind: EvaluationCaseKindSchema.optional(),
   resultId: id,
   caseId: id,
   runId: id,
@@ -675,6 +727,7 @@ export const DiscoverySchema = z.object({
 });
 const HealthSchema = z.object({ id: id, name: id, status: id });
 export const MonitoringSchema = z.object({
+  statusCounts: z.record(z.string(), count).optional(),
   queryVolume: count,
   successRate: rate,
   llmErrorCount: count,

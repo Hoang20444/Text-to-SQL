@@ -30,13 +30,81 @@ public class WarehouseController {
     this.catalog = catalog;
   }
 
+  static final Set<String> WRITER_FIELDS =
+      Set.of(
+          "importUsername",
+          "importCredentialReference",
+          "ingestionUsername",
+          "ingestionCredentialReference");
+
+  /** Connection fields and writer usernames are for ADMIN only; references never leave Java. */
   Map<String, Object> safe(Map<String, Object> w) {
     var out = new LinkedHashMap<>(w);
+    out.remove("importCredentialReference");
+    out.remove("ingestionCredentialReference");
     if (!store.admin()) {
-      for (String k : List.of("host", "port", "database", "defaultSchema", "username"))
-        out.remove(k);
+      for (String k :
+          List.of(
+              "host",
+              "port",
+              "database",
+              "defaultSchema",
+              "username",
+              "importUsername",
+              "ingestionUsername")) out.remove(k);
+    } else {
+      String id = Json.str(w, "warehouseId");
+      out.put("importUsername", store.importUsername(id));
+      out.put("ingestionUsername", store.ingestionUsername(id));
     }
     return out;
+  }
+
+  /**
+   * A writer is optional, but when given it needs both a username and an env:NAME reference that
+   * resolves on this server (T-5.2.1, US-5.2 AC2).
+   */
+  private void validateWriter(String kind, String username, String reference) {
+    boolean noUser = username == null || username.isBlank();
+    boolean noReference = reference == null || reference.isBlank();
+    if (noUser && noReference) return;
+    if (noUser || noReference || !username.matches("[A-Za-z0-9_.@-]{1,255}"))
+      throw ApiException.bad(
+          "Cần khai báo cả " + kind + "Username và " + kind + "CredentialReference hợp lệ.");
+    adapters.password(reference);
+  }
+
+  /** Saves the writer principals present in the body, keeping the stored ones otherwise. */
+  private void saveWriters(String id, Map<String, Object> b) {
+    if (b.containsKey("importUsername") || b.containsKey("importCredentialReference")) {
+      String user =
+          b.containsKey("importUsername")
+              ? blankToNull(b, "importUsername")
+              : store.importUsername(id);
+      String reference =
+          b.containsKey("importCredentialReference")
+              ? blankToNull(b, "importCredentialReference")
+              : store.importCredential(id);
+      validateWriter("import", user, reference);
+      store.updateImportWriter(id, user, reference);
+    }
+    if (b.containsKey("ingestionUsername") || b.containsKey("ingestionCredentialReference")) {
+      String user =
+          b.containsKey("ingestionUsername")
+              ? blankToNull(b, "ingestionUsername")
+              : store.ingestionUsername(id);
+      String reference =
+          b.containsKey("ingestionCredentialReference")
+              ? blankToNull(b, "ingestionCredentialReference")
+              : store.ingestionCredential(id);
+      validateWriter("ingestion", user, reference);
+      store.updateIngestionWriter(id, user, reference);
+    }
+  }
+
+  private static String blankToNull(Map<String, Object> b, String key) {
+    String value = Json.str(b, key);
+    return value.isBlank() ? null : value;
   }
 
   @GetMapping("/warehouses")
@@ -56,22 +124,32 @@ public class WarehouseController {
   @PostMapping("/warehouses")
   @PreAuthorize("hasRole('ADMIN')")
   ResponseEntity<?> create(@RequestBody Map<String, Object> b) {
-    Requests.fields(
-        b,
-        Set.of(
-            "name",
-            "engine",
-            "host",
-            "port",
-            "database",
-            "defaultSchema",
-            "username",
-            "credentialReference"));
+    var allowed =
+        new HashSet<>(
+            Set.of(
+                "name",
+                "engine",
+                "host",
+                "port",
+                "database",
+                "defaultSchema",
+                "username",
+                "credentialReference"));
+    allowed.addAll(WRITER_FIELDS);
+    Requests.fields(b, allowed);
     Requests.required(b, "name", "engine", "host", "database", "username", "credentialReference");
-    adapters.validate(b);
+    var connection = new LinkedHashMap<>(b);
+    WRITER_FIELDS.forEach(connection::remove);
+    adapters.validate(connection);
     adapters.password(Json.str(b, "credentialReference"));
+    validateWriter(
+        "import", blankToNull(b, "importUsername"), blankToNull(b, "importCredentialReference"));
+    validateWriter(
+        "ingestion",
+        blankToNull(b, "ingestionUsername"),
+        blankToNull(b, "ingestionCredentialReference"));
     String id = Json.id("wh");
-    var doc = new LinkedHashMap<>(b);
+    var doc = new LinkedHashMap<>(connection);
     doc.remove("credentialReference");
     doc.putAll(
         Json.obj(
@@ -86,6 +164,7 @@ public class WarehouseController {
             "updatedAt",
             Instant.now().toString()));
     store.insertWarehouse(doc, Json.str(b, "credentialReference"));
+    saveWriters(id, b);
     store.audit("WAREHOUSE_REGISTER", id);
     return ResponseEntity.created(java.net.URI.create("/api/v1/warehouses/" + id)).body(safe(doc));
   }
@@ -93,21 +172,24 @@ public class WarehouseController {
   @PatchMapping("/warehouses/{id}")
   @PreAuthorize("hasRole('ADMIN')")
   Object update(@PathVariable String id, @RequestBody Map<String, Object> b) {
-    Requests.fields(
-        b,
-        Set.of(
-            "name",
-            "host",
-            "port",
-            "database",
-            "defaultSchema",
-            "username",
-            "credentialReference",
-            "status"));
+    var allowed =
+        new HashSet<>(
+            Set.of(
+                "name",
+                "host",
+                "port",
+                "database",
+                "defaultSchema",
+                "username",
+                "credentialReference",
+                "status"));
+    allowed.addAll(WRITER_FIELDS);
+    Requests.fields(b, allowed);
     var w = store.warehouse(id);
     var changed = new LinkedHashMap<>(w);
     changed.putAll(b);
     changed.remove("credentialReference");
+    WRITER_FIELDS.forEach(changed::remove);
     adapters.validate(changed);
     String reference =
         b.containsKey("credentialReference")
@@ -128,6 +210,7 @@ public class WarehouseController {
       }
     }
     changed.put("updatedAt", Instant.now().toString());
+    saveWriters(id, b);
     store.updateWarehouse(changed, reference);
     store.audit("WAREHOUSE_UPDATE", id);
     return safe(changed);

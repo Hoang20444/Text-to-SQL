@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.*;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -49,7 +50,10 @@ public class Security {
                         send(res, 403, "FORBIDDEN", "Không có quyền thực hiện thao tác.")));
     http.authorizeHttpRequests(
         a ->
-            a.requestMatchers("/api/v1/**")
+            // Contract: GET /health is minimal liveness ({status:"UP"}) for container probes.
+            a.requestMatchers(HttpMethod.GET, "/api/v1/health")
+                .permitAll()
+                .requestMatchers("/api/v1/**")
                 .hasAnyRole("VIEWER", "ANALYST", "ADMIN")
                 .anyRequest()
                 .authenticated());

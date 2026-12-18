@@ -99,6 +99,22 @@ describe("bounded result table", () => {
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeVisible();
     expect(document.querySelector("img")).toBeNull();
   });
+  it("shows a NULL separately from a long source value and can copy the full value", async () => {
+    const value = "long-value-".repeat(160);
+    const user = userEvent.setup();
+    const copy = vi.spyOn(navigator.clipboard, "writeText");
+    mount({
+      ...query.result!,
+      rows: [{ region: value, total_revenue: null }],
+      returnedRowCount: 1,
+    });
+    expect(screen.getByRole("button", { name: "NULL" })).toBeVisible();
+    const cell = screen.getByRole("button", { name: value });
+    expect(cell).toHaveAttribute("title", expect.stringContaining(value));
+    await user.click(cell);
+    expect(copy).toHaveBeenCalledWith(value);
+  });
+
   it("renders zero rows explicitly", () => {
     mount({ ...query.result!, rows: [], returnedRowCount: 0 });
     expect(screen.getByText("Không có dòng dữ liệu")).toBeVisible();

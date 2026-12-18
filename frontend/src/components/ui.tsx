@@ -116,7 +116,13 @@ export function Field({
     </label>
   );
 }
-export function Badge({ status }: { status: string }) {
+export function Badge({
+  status,
+  label = status,
+}: {
+  status: string;
+  label?: string;
+}) {
   const good = [
     "ACTIVE",
     "SUCCESS",
@@ -144,7 +150,7 @@ export function Badge({ status }: { status: string }) {
       className={`badge ${good ? "good" : running ? "blue" : warning ? "warning" : "bad"}`}
     >
       <span className={running ? "dot pulsing" : "dot"} />
-      {status}
+      {label}
     </span>
   );
 }
@@ -173,11 +179,12 @@ export function ErrorState({
   retry?: () => void;
 }) {
   const auth = useAuth();
+  const { t } = useLocale();
   const e =
     error instanceof Error ? error : new Error("Có lỗi khi tải dữ liệu.");
   return (
     <Notice tone="error">
-      <strong>{e.message}</strong>
+      <strong>{t(e.message)}</strong>
       {e instanceof ApiError && (
         <>
           <small>
@@ -188,7 +195,7 @@ export function ErrorState({
             <Link
               to={`/query/${encodeURIComponent(e.details.queryId)}/technical`}
             >
-              Xem trạng thái truy vấn
+              {t("Xem trạng thái truy vấn")}
             </Link>
           )}
         </>
@@ -197,12 +204,12 @@ export function ErrorState({
         {retry && (
           <Button onClick={retry}>
             <RefreshCw size={15} />
-            Thử lại
+            {t("Thử lại")}
           </Button>
         )}
         {e instanceof ApiError && e.status === 401 && (
           <Button onClick={() => void auth.login().catch(() => {})}>
-            Đăng nhập lại
+            {t("Đăng nhập lại")}
           </Button>
         )}
       </div>
@@ -227,13 +234,14 @@ export function Empty({
   description?: string;
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   return (
     <div className="empty">
       <div className="empty-icon">
         <Database size={30} />
       </div>
-      <h3>{title}</h3>
-      <p>{description}</p>
+      <h3>{t(title)}</h3>
+      <p>{t(description)}</p>
       {action}
     </div>
   );
@@ -342,8 +350,9 @@ export function Tabs({
 }: {
   items: { to: string; label: string; icon?: ReactNode; active: boolean }[];
 }) {
+  const { t } = useLocale();
   return (
-    <nav className="tabs" aria-label="Điều hướng nội dung">
+    <nav className="tabs" aria-label={t("Điều hướng nội dung")}>
       {items.map((item) => (
         <Link
           key={item.to}
@@ -361,10 +370,13 @@ export function Tabs({
 export function CopyButton({
   text,
   label = "Sao chép",
+  iconOnly = false,
 }: {
   text: string;
   label?: string;
+  iconOnly?: boolean;
 }) {
+  const { t } = useLocale();
   const [status, setStatus] = useState("");
   return (
     <span className="copy-control">
@@ -374,13 +386,13 @@ export function CopyButton({
         onClick={() =>
           void copyText(text)
             .then(() => setStatus("Đã sao chép"))
-            .catch((e) => setStatus(e.message))
+            .catch(() => setStatus("Không sao chép được."))
         }
       >
         {status === "Đã sao chép" ? <Check size={16} /> : <Copy size={16} />}
-        <span>{label}</span>
+        {!iconOnly && <span>{label}</span>}
       </Button>
-      {status && <small role="status">{status}</small>}
+      {status && <small role="status">{t(status)}</small>}
     </span>
   );
 }
@@ -478,6 +490,7 @@ export function Modal({
   role?: "dialog" | "alertdialog";
   descriptionId?: string;
 }) {
+  const { t } = useLocale();
   const ref = useRef<HTMLDialogElement>(null),
     titleId = useId();
   useEffect(() => {
@@ -506,7 +519,7 @@ export function Modal({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <Button aria-label="Đóng" onClick={onClose}>
+        <Button aria-label={t("Đóng")} onClick={onClose}>
           <X size={18} />
         </Button>
       </header>
@@ -703,6 +716,7 @@ export function Filters({
   onApply: (values: Record<string, string>) => void;
   onReset: () => void;
 }) {
+  const { t } = useLocale();
   const [error, setError] = useState("");
   return (
     <form
@@ -732,11 +746,11 @@ export function Filters({
           }}
         >
           <RefreshCw size={15} />
-          Đặt lại
+          {t("Đặt lại")}
         </Button>
         <Button variant="primary" type="submit">
           <Search size={16} />
-          Áp dụng
+          {t("Áp dụng")}
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
@@ -769,6 +783,7 @@ export function AsyncSelect<T>({
   getOptionDescription?: (item: T) => string;
   disabled?: boolean;
 }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
     [page, setPage] = useState(1);
@@ -809,9 +824,7 @@ export function AsyncSelect<T>({
         onClick={() => setOpen(!open)}
       >
         <span className="selector-value">
-          {value
-            ? (getValueLabel || getLabel)(value)
-            : `Chọn ${label.toLowerCase()}`}
+          {value ? (getValueLabel || getLabel)(value) : t("Chọn một mục")}
         </span>
         <span aria-hidden="true">⌄</span>
       </Button>
@@ -857,13 +870,13 @@ export function AsyncSelect<T>({
         >
           <input
             autoFocus
-            aria-label={`Tìm ${label}`}
+            aria-label={`${t("Tìm")} ${label}`}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Tìm theo tên…"
+            placeholder={t("Tìm theo tên…")}
           />
           {result.isPending ? (
             <Loading />
@@ -874,7 +887,11 @@ export function AsyncSelect<T>({
             />
           ) : (
             <>
-              <div id={listId} role="listbox" aria-label={`Danh sách ${label}`}>
+              <div
+                id={listId}
+                role="listbox"
+                aria-label={`${t("Danh sách")} ${label}`}
+              >
                 {result.data?.items.map((item) => (
                   <button
                     type="button"
@@ -906,19 +923,21 @@ export function AsyncSelect<T>({
                 ))}
               </div>
               {result.data?.items.length === 0 && (
-                <p>Không tìm thấy dữ liệu.</p>
+                <p>{t("Không tìm thấy dữ liệu.")}</p>
               )}
               <div className="inline-actions">
                 <Button
-                  aria-label={`Trang trước ${label}`}
+                  aria-label={`${t("Trang trước")} ${label}`}
                   disabled={page === 1}
                   onClick={() => setPage(page - 1)}
                 >
                   <ArrowLeft size={15} />
                 </Button>
-                <span>Trang {page}</span>
+                <span>
+                  {t("Trang")} {page}
+                </span>
                 <Button
-                  aria-label={`Trang sau ${label}`}
+                  aria-label={`${t("Trang sau")} ${label}`}
                   disabled={!result.data || page >= result.data.totalPages}
                   onClick={() => setPage(page + 1)}
                 >

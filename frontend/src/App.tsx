@@ -31,6 +31,56 @@ const Query = lazy(() =>
   Settings = lazy(() =>
     import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
   );
+const Catalog = lazy(() =>
+  import("./pages/CatalogPage").then((module) => ({
+    default: module.CatalogPage,
+  })),
+);
+const Warehouses = lazy(() =>
+  import("./pages/WarehousesPage").then((module) => ({
+    default: module.WarehousesPage,
+  })),
+);
+const SemanticWorkbench = lazy(() =>
+  import("./pages/SemanticWorkbenchPage").then((module) => ({
+    default: module.SemanticWorkbenchPage,
+  })),
+);
+const Knowledge = lazy(() =>
+  import("./pages/KnowledgePage").then((module) => ({
+    default: module.KnowledgePage,
+  })),
+);
+const Ingestion = lazy(() =>
+  import("./pages/IngestionPage").then((module) => ({
+    default: module.IngestionPage,
+  })),
+);
+const SqlImport = lazy(() =>
+  import("./pages/SqlImportPage").then((module) => ({
+    default: module.SqlImportPage,
+  })),
+);
+const Pipelines = lazy(() =>
+  import("./pages/PipelinesPage").then((module) => ({
+    default: module.PipelinesPage,
+  })),
+);
+const Quality = lazy(() =>
+  import("./pages/QualityPage").then((module) => ({
+    default: module.QualityPage,
+  })),
+);
+const History = lazy(() =>
+  import("./pages/HistoryPage").then((module) => ({
+    default: module.HistoryPage,
+  })),
+);
+const Report = lazy(() =>
+  import("./pages/ReportPage").then((module) => ({
+    default: module.ReportPage,
+  })),
+);
 export const client = new QueryClient({ defaultOptions: queryClientDefaults });
 export function AppRoutes() {
   return (
@@ -40,11 +90,28 @@ export function AppRoutes() {
           <Route index element={<Home />} />
           <Route path="home" element={<Home />} />
           <Route path="query" element={<Query />} />
+          <Route path="query/report" element={<Report />} />
+          <Route
+            path="query/report/:datasetId/:reportId"
+            element={<Report />}
+          />
           <Route path="query/:id" element={<Result />} />
           <Route path="query/:id/:tab" element={<Result />} />
+          <Route path="history" element={<History />} />
           <Route path="evaluation" element={<Evaluation />} />
           <Route path="evaluation/results/:resultId" element={<Evaluation />} />
+          <Route path="ingestion" element={<Ingestion />} />
+          <Route path="import/sql" element={<SqlImport />} />
+          <Route path="import/sql/:runId" element={<SqlImport />} />
           <Route path="monitoring" element={<Monitoring />} />
+          <Route path="catalog" element={<Catalog />} />
+          <Route path="catalog/:section" element={<Catalog />} />
+          <Route path="catalog/:section/:itemId" element={<Catalog />} />
+          <Route path="warehouses" element={<Warehouses />} />
+          <Route path="knowledge" element={<Knowledge />} />
+          <Route path="semantic" element={<SemanticWorkbench />} />
+          <Route path="pipelines" element={<Pipelines />} />
+          <Route path="quality" element={<Quality />} />
           <Route path="settings" element={<Settings />} />
           <Route
             path="auth/silent-callback"

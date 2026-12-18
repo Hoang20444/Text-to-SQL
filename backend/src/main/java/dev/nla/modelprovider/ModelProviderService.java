@@ -367,8 +367,14 @@ public class ModelProviderService {
       else {
         reachable = true;
         Object data = Json.read(response.body()).get("data");
+        String expectedModel = Json.str(profile, "model");
         modelAvailable =
-            Json.objects(data).stream().anyMatch(m -> profile.get("model").equals(m.get("id")));
+            Json.objects(data).stream()
+                .map(m -> Objects.toString(m.get("id"), ""))
+                .anyMatch(
+                    modelId ->
+                        expectedModel.equals(modelId)
+                            || ("models/" + expectedModel).equals(modelId));
         if (!modelAvailable) reason = "MODEL_NOT_FOUND";
       }
     } catch (java.net.http.HttpTimeoutException timeout) {

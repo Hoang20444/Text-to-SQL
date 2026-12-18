@@ -90,6 +90,7 @@ public class LocalBootstrap implements ApplicationRunner {
     try {
       register();
       grantLocalAccounts();
+      attachImportWriters();
     } finally {
       SecurityContextHolder.clearContext();
     }
@@ -108,6 +109,27 @@ public class LocalBootstrap implements ApplicationRunner {
     }
     if (!viewer.isBlank() && store.exists("warehouse", "wh-chinook-pg"))
       store.grantWarehouseAccess("wh-chinook-pg", viewer);
+  }
+
+  /**
+   * The local provisioning script creates {@code nla_importer} with its own password per engine
+   * (T-5.1.2). When that password is configured, the sample warehouses use it as both their import
+   * writer (T-5.2.1) and default ingestion/pipeline writer; any writer an admin already set is
+   * kept.
+   */
+  private void attachImportWriters() {
+    for (var spec : specs(env)) {
+      String warehouseId = "wh-chinook-" + Json.str(spec, "suffix");
+      String variable = "NLA_IMPORT_" + Json.str(spec, "secret") + "_PASSWORD";
+      if (!store.exists("warehouse", warehouseId) || env.getProperty(variable, "").isBlank())
+        continue;
+      if (store.importUsername(warehouseId) == null) {
+        store.updateImportWriter(warehouseId, "nla_importer", "env:" + variable);
+      }
+      if (store.ingestionUsername(warehouseId) == null) {
+        store.updateIngestionWriter(warehouseId, "nla_importer", "env:" + variable);
+      }
+    }
   }
 
   private void register() throws Exception {

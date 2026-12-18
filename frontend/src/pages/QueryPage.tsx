@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -13,12 +18,15 @@ import {
   MessageCircle,
   Send,
   ShieldCheck,
+  Square,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { useAuth } from "../app/auth";
-import { useWarehouse } from "../app/providers";
+import { useLocale, useWarehouse } from "../app/providers";
 import { catalogApi } from "../api/catalogApi";
+import { ApiError } from "../api/client";
+import { useSprintSixCopy } from "../lib/sprintSixCopy";
 import { queryApi } from "../api/queryApi";
 import { modelProviderApi } from "../api/modelProviderApi";
 import {
@@ -29,6 +37,9 @@ import {
 import { settingsApi } from "../api/settingsApi";
 import { QueryRequestSchema, type Mode } from "../api/schema";
 import { engineLabel, formatDate } from "../lib/format";
+import { followUpQuestionLimit, limitCodePoints } from "../lib/followUp";
+import { isMonthlyReportQuestion } from "../lib/reportIntent";
+import { useReportCopy } from "../lib/reportCopy";
 import { Artwork } from "../components/Artwork";
 import { PageHeading } from "../components/Shell";
 import {
@@ -44,10 +55,15 @@ import {
   Resource,
 } from "../components/ui";
 export function QueryPage() {
+  const copy = useSprintSixCopy();
+  const reportCopy = useReportCopy();
   const c = useWarehouse(),
     auth = useAuth(),
     navigate = useNavigate(),
     location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { t } = useLocale();
+  const parentQueryId = searchParams.get("from") ?? "";
   const [question, setQuestion] = useState(() =>
       typeof location.state?.question === "string"
         ? location.state.question
@@ -59,7 +75,10 @@ export function QueryPage() {
     [page, setPage] = useState(1),
     [category, setCategory] = useState(""),
     [validation, setValidation] = useState(""),
-    [guide, setGuide] = useState(false);
+    [guide, setGuide] = useState(false),
+    [startedAt, setStartedAt] = useState<number | null>(null),
+    [elapsed, setElapsed] = useState(0),
+    [cancelled, setCancelled] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null),
     controller = useRef<AbortController | null>(null),
     contextKey = `${c.warehouseId}/${c.datasetId}`,
@@ -90,6 +109,20 @@ export function QueryPage() {
     queryFn: ({ signal }) => modelProviderApi.list(signal),
     enabled: c.enabled,
   });
+  const parentQuery = useQuery({
+    queryKey: ["query-follow-up-parent", parentQueryId],
+    queryFn: ({ signal }) => queryApi.get(parentQueryId, signal),
+    enabled: c.enabled && Boolean(parentQueryId),
+  });
+  const parentMatchesDataset = Boolean(
+    parentQuery.data &&
+    parentQuery.data.status === "SUCCESS" &&
+    parentQuery.data.datasetId === c.datasetId &&
+    parentQuery.data.warehouseId === c.warehouseId,
+  );
+  const questionLimit = parentQuery.data
+    ? followUpQuestionLimit(parentQuery.data.question)
+    : 1000;
   const availableProviders =
     providers.data?.items.filter(
       (provider) => provider.enabled && provider.configured,
@@ -98,30 +131,41 @@ export function QueryPage() {
   const selectedProvider = availableProviders.find(
     (provider) => provider.providerId === providerId,
   );
+  const reportIntent = !parentQueryId && isMonthlyReportQuestion(question);
   const providerReady =
     mode === "DETERMINISTIC" ||
     (mode === "AUTO" ? Boolean(automaticProvider) : Boolean(selectedProvider));
   const mutation = useMutation({
-    mutationFn: async () => {
-      const body = QueryRequestSchema.parse({
-        warehouseId: c.warehouseId,
-        datasetId: c.datasetId,
-        question,
-        mode,
-        ...(mode === "API" && providerId ? { providerId } : {}),
-      });
-      controller.current = new AbortController();
-      return queryApi.run(body, controller.current.signal);
-    },
-    onSuccess: (q) => {
-      if (lastContext.current === `${q.warehouseId}/${q.datasetId}`)
+    mutationFn: ({
+      body,
+      request,
+    }: {
+      body: ReturnType<typeof QueryRequestSchema.parse>;
+      request: AbortController;
+    }) => queryApi.run(body, request.signal),
+    onSuccess: (q, { request }) => {
+      if (
+        !request.signal.aborted &&
+        controller.current === request &&
+        lastContext.current === `${q.warehouseId}/${q.datasetId}`
+      ) {
         navigate(`/query/${encodeURIComponent(q.queryId)}/overview`);
+      }
+    },
+    onSettled: (_result, _error, { request }) => {
+      if (controller.current === request) {
+        controller.current = null;
+        setStartedAt(null);
+      }
     },
   });
   useEffect(() => {
     if (lastContext.current !== contextKey) {
       controller.current?.abort();
+      controller.current = null;
       mutation.reset();
+      setStartedAt(null);
+      setCancelled(false);
       setQuestion("");
       setPage(1);
       setSearch("");
@@ -131,11 +175,24 @@ export function QueryPage() {
     }
   }, [contextKey]);
   useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (startedAt === null) return;
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((performance.now() - startedAt) / 1000));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
   const submit = () => {
+    if (controller.current || (parentQueryId && !parentMatchesDataset)) return;
+    if (reportIntent) {
+      navigate("/query/report", { state: { question: question.trim() } });
+      return;
+    }
     const valid = QueryRequestSchema.safeParse({
       warehouseId: c.warehouseId,
       datasetId: c.datasetId,
       question,
+      ...(parentQueryId ? { followUpQueryId: parentQueryId } : {}),
       mode,
       ...(mode === "API" && providerId ? { providerId } : {}),
     });
@@ -146,14 +203,30 @@ export function QueryPage() {
       return;
     }
     setValidation("");
-    mutation.mutate();
+    setCancelled(false);
+    setElapsed(0);
+    setStartedAt(performance.now());
+    const request = new AbortController();
+    controller.current = request;
+    mutation.mutate({ body: valid.data, request });
   };
+  const cancel = () => {
+    controller.current?.abort();
+    controller.current = null;
+    mutation.reset();
+    setStartedAt(null);
+    setCancelled(true);
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const busy =
+    mutation.error instanceof ApiError && mutation.error.code === "QUERY_BUSY";
   const allowed =
     c.enabled &&
     c.warehouse?.status === "ACTIVE" &&
     c.dataset?.status === "ACTIVE" &&
     auth.can("ANALYST") &&
-    providerReady;
+    (providerReady || reportIntent) &&
+    (!parentQueryId || (parentMatchesDataset && !parentQuery.isPending));
   return (
     <>
       <PageHeading
@@ -164,8 +237,23 @@ export function QueryPage() {
         }
         description="Đặt câu hỏi bằng tiếng Việt hoặc tiếng Anh để khám phá dữ liệu trong warehouse. Hệ thống phân tích câu hỏi, sinh SQL, thực thi và hiển thị kết quả cùng giải thích chi tiết."
         art={<Artwork />}
+        actions={
+          <Link
+            className="button secondary"
+            to="/query/report"
+            state={{ question }}
+          >
+            {reportCopy("open")}
+          </Link>
+        }
       />
       {c.error && <ErrorState error={c.error} retry={c.reload} />}
+      {parentQuery.isError && (
+        <ErrorState
+          error={parentQuery.error}
+          retry={() => void parentQuery.refetch()}
+        />
+      )}
       <div className="workspace-grid">
         <div className="stack">
           <Card
@@ -178,6 +266,31 @@ export function QueryPage() {
               </Button>
             }
           >
+            {parentQueryId && (
+              <Notice
+                tone={
+                  parentQuery.data && !parentMatchesDataset ? "warning" : "info"
+                }
+              >
+                {parentQuery.data && parentMatchesDataset ? (
+                  <>
+                    <strong>{t("Câu hỏi tiếp nối")}</strong>
+                    <p>{parentQuery.data.question}</p>
+                    <small>
+                      {t(
+                        "Chỉ câu hỏi trước được gửi làm ngữ cảnh; các dòng kết quả trước không được gửi lại cho model.",
+                      )}
+                    </small>
+                  </>
+                ) : parentQuery.data ? (
+                  t(
+                    "Truy vấn gốc thuộc dataset hoặc warehouse khác. Hãy chọn đúng nguồn trước khi tiếp tục.",
+                  )
+                ) : (
+                  t("Đang tải câu hỏi trước để tạo ngữ cảnh tiếp nối…")
+                )}
+              </Notice>
+            )}
             {guide && (
               <Notice>
                 Nêu rõ chỉ số, chiều phân tích, khoảng thời gian và bộ lọc.
@@ -195,8 +308,10 @@ export function QueryPage() {
                   ref={input}
                   aria-label="Câu hỏi phân tích"
                   value={question}
-                  maxLength={2000}
-                  onChange={(e) => setQuestion(e.target.value)}
+                  maxLength={questionLimit * 2}
+                  onChange={(e) =>
+                    setQuestion(limitCodePoints(e.target.value, questionLimit))
+                  }
                   placeholder={
                     "Bạn muốn tìm hiểu điều gì từ dataset đã chọn?\nNhập câu hỏi bằng tiếng Việt hoặc tiếng Anh…"
                   }
@@ -215,10 +330,12 @@ export function QueryPage() {
                 />
                 <span
                   className={
-                    Array.from(question).length > 1000 ? "text-danger" : ""
+                    Array.from(question).length > questionLimit
+                      ? "text-danger"
+                      : ""
                   }
                 >
-                  {Array.from(question).length}/1000
+                  {Array.from(question).length}/{questionLimit}
                 </span>
               </div>
               <div className="query-actions">
@@ -293,28 +410,64 @@ export function QueryPage() {
                   ) : (
                     <Send size={19} />
                   )}{" "}
-                  {mutation.isPending ? "Đang xử lý…" : "Gửi"}
+                  {reportIntent
+                    ? reportCopy("open")
+                    : copy(mutation.isPending ? "Đang xử lý…" : "Gửi")}
                 </Button>
+                {mutation.isPending && (
+                  <Button onClick={cancel}>
+                    <Square size={16} />
+                    {copy("Dừng chờ")}
+                  </Button>
+                )}
               </div>
               <p className="mode-explanation">
-                {mode === "DETERMINISTIC"
-                  ? "Offline không gọi AI, Ollama hoặc API. Chỉ khớp câu hỏi với ví dụ SQL đã được khai báo cho dataset và dialect; không tự suy luận câu hỏi mới."
-                  : mode === "AUTO"
-                    ? automaticProvider
-                      ? `Gọi model mặc định: ${automaticProvider.name} · ${providerLabel(automaticProvider)}. Lỗi provider được hiển thị, không tự chuyển sang Offline.`
-                      : "Chưa có model mặc định khả dụng. ADMIN có thể cấu hình tại Cài đặt."
-                    : selectedProvider
-                      ? `Sẽ gọi ${selectedProvider.name} · ${providerLabel(selectedProvider)}. Việc chọn dataset/ngữ cảnh không thay đổi model này.`
-                      : "Chọn một cấu hình API online hoặc Ollama local trước khi gửi câu hỏi."}
+                {reportIntent
+                  ? reportCopy("entry")
+                  : mode === "DETERMINISTIC"
+                    ? "Offline không gọi AI, Ollama hoặc API. Chỉ khớp câu hỏi với ví dụ SQL đã được khai báo cho dataset và dialect; không tự suy luận câu hỏi mới."
+                    : mode === "AUTO"
+                      ? automaticProvider
+                        ? `Gọi model mặc định: ${automaticProvider.name} · ${providerLabel(automaticProvider)}. Lỗi provider được hiển thị, không tự chuyển sang Offline.`
+                        : "Chưa có model mặc định khả dụng. ADMIN có thể cấu hình tại Cài đặt."
+                      : selectedProvider
+                        ? `Sẽ gọi ${selectedProvider.name} · ${providerLabel(selectedProvider)}. Việc chọn dataset/ngữ cảnh không thay đổi model này.`
+                        : "Chọn một cấu hình API online hoặc Ollama local trước khi gửi câu hỏi."}
               </p>
-              {providers.error && (
+              {!reportIntent && providers.error && (
                 <ErrorState
                   error={providers.error}
                   retry={() => void providers.refetch()}
                 />
               )}
               {validation && <Notice tone="error">{validation}</Notice>}
-              {mutation.error && <ErrorState error={mutation.error} />}
+              {mutation.isPending && (
+                <p className="muted">
+                  {copy("Thời gian chờ")} ·{" "}
+                  {elapsed.toLocaleString(navigator.language)} s
+                </p>
+              )}
+              {cancelled && (
+                <Notice>
+                  {copy(
+                    "Đã hủy chờ phản hồi. Nếu máy chủ đã bắt đầu truy vấn, kết quả có thể xuất hiện trong lịch sử.",
+                  )}
+                </Notice>
+              )}
+              {busy ? (
+                <Notice tone="warning">
+                  <span>
+                    {copy(
+                      "Hệ thống đang bận. Hãy thử lại sau vài giây. Câu hỏi hiện tại vẫn được giữ.",
+                    )}
+                  </span>
+                  <Button onClick={submit} disabled={!allowed}>
+                    {copy("Thử lại truy vấn")}
+                  </Button>
+                </Notice>
+              ) : (
+                mutation.error && <ErrorState error={mutation.error} />
+              )}
             </form>
             {!allowed && (
               <Notice tone="warning">

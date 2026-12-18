@@ -140,6 +140,9 @@ public class SqlGuard {
         if (matches.size() != 1)
           throw reject("Bảng không nằm trong dataset hoặc tên không rõ ràng.");
         var match = matches.getFirst();
+        // Run what was checked: an unqualified name is bound to the dataset table it matched, so
+        // tables outside the default schema (for example nla_import) resolve the same way.
+        if (schema.isBlank()) table.setSchemaName(quote(Json.str(match, "schema"), engine));
         resolved.put(name, match);
         resolved.put(schema + "." + name, match);
         if (table.getAlias() != null) resolved.put(unquote(table.getAlias().getName()), match);
@@ -170,6 +173,14 @@ public class SqlGuard {
       }
     return new Validated(
         statement.toString().replaceFirst(";\\s*$", ""), sources.stream().distinct().toList());
+  }
+
+  private static String quote(String identifier, String engine) {
+    return switch (engine) {
+      case "MYSQL" -> "`" + identifier.replace("`", "``") + "`";
+      case "SQL_SERVER" -> "[" + identifier.replace("]", "]]") + "]";
+      default -> "\"" + identifier.replace("\"", "\"\"") + "\"";
+    };
   }
 
   private static String unquote(String text) {

@@ -27,9 +27,29 @@ public class Adapters {
             new MySqlWarehouseAdapter(tls, env.getProperty("NLA_MYSQL_RSA_PUBLIC_KEY", "")),
             "SQL_SERVER",
             new SqlServerWarehouseAdapter(tls));
+    var routes = routes(env.getProperty("NLA_WAREHOUSE_HOST_ROUTES", ""));
+    for (var adapter : adapters.values()) ((JdbcWarehouseAdapter) adapter).routeHosts(routes);
     hosts =
         new HashSet<>(
             Arrays.asList(env.getProperty("nla.allowed-hosts", "127.0.0.1,localhost").split(",")));
+  }
+
+  /**
+   * Parses {@code registered=reachable} pairs separated by commas, e.g. {@code
+   * 127.0.0.1=host.docker.internal}. Both sides must be plain host names or addresses.
+   */
+  static Map<String, String> routes(String value) {
+    var out = new LinkedHashMap<String, String>();
+    for (String pair : value.split(",")) {
+      if (pair.isBlank()) continue;
+      String[] parts = pair.trim().split("=", -1);
+      if (parts.length != 2
+          || !parts[0].trim().matches("[A-Za-z0-9_.-]{1,253}")
+          || !parts[1].trim().matches("[A-Za-z0-9_.-]{1,253}"))
+        throw new IllegalStateException("NLA_WAREHOUSE_HOST_ROUTES must be host=host pairs.");
+      out.put(parts[0].trim(), parts[1].trim());
+    }
+    return out;
   }
 
   public WarehouseAdapter get(Map<String, Object> w) {

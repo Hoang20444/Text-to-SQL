@@ -32,8 +32,13 @@ def init():
                 "NLA_IMPORT_PG_PASSWORD",
                 "NLA_IMPORT_MYSQL_PASSWORD",
                 "NLA_IMPORT_MSSQL_PASSWORD",
+                "NLA_PIPELINE_PG_PASSWORD",
+                "NLA_PIPELINE_MYSQL_PASSWORD",
+                "NLA_PIPELINE_MSSQL_PASSWORD",
                 "METADATA_PASSWORD",
                 "LOCAL_API_TOKEN",
+                "PYTHON_AI_TOKEN",
+                "FILE_SERVICE_TOKEN",
             ]
         }
         CONFIG.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
@@ -49,6 +54,11 @@ def init():
             "NLA_IMPORT_PG_PASSWORD",
             "NLA_IMPORT_MYSQL_PASSWORD",
             "NLA_IMPORT_MSSQL_PASSWORD",
+            "NLA_PIPELINE_PG_PASSWORD",
+            "NLA_PIPELINE_MYSQL_PASSWORD",
+            "NLA_PIPELINE_MSSQL_PASSWORD",
+            "PYTHON_AI_TOKEN",
+            "FILE_SERVICE_TOKEN",
         )
         if key not in values
     ]
@@ -73,6 +83,7 @@ def compose(*args, sql=None, check=True):
         ],
         input=sql,
         text=True,
+        encoding="utf-8",
         capture_output=True,
     )
     if p.returncode and check:
@@ -82,14 +93,22 @@ def compose(*args, sql=None, check=True):
     return p
 
 
-def execute(engine, sql, db=None, reader=False, importer=False):
+def execute(engine, sql, db=None, reader=False, importer=False, writer=False):
     vals = init()
     if engine == "POSTGRESQL":
-        user = "nla_importer" if importer else "nla_reader" if reader else "nla_provisioner"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "nla_provisioner"
+        )
         password_key = (
-            "NLA_IMPORT_PG_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_PG_PASSWORD" if reader else "NLA_PG_ADMIN_PASSWORD"
+            "NLA_PIPELINE_PG_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_PG_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_PG_PASSWORD" if reader else "NLA_PG_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
@@ -111,11 +130,19 @@ def execute(engine, sql, db=None, reader=False, importer=False):
         ]
         env = dict(os.environ, PGPASSWORD=password)
     elif engine == "MYSQL":
-        user = "nla_importer" if importer else "nla_reader" if reader else "root"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "root"
+        )
         password_key = (
-            "NLA_IMPORT_MYSQL_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_MYSQL_PASSWORD" if reader else "NLA_MYSQL_ADMIN_PASSWORD"
+            "NLA_PIPELINE_MYSQL_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_MYSQL_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_MYSQL_PASSWORD" if reader else "NLA_MYSQL_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
@@ -125,18 +152,29 @@ def execute(engine, sql, db=None, reader=False, importer=False):
             "MYSQL_PWD",
             "mysql",
             "mysql",
+            "--default-character-set=utf8mb4",
             "--batch",
             "--skip-column-names",
             "-u",
             user,
-        ] + ([db or "nla_import"] if db or importer else [])
+        ] + (
+            [db or ("nla_chinook" if writer else "nla_import")] if db or importer or writer else []
+        )
         env = dict(os.environ, MYSQL_PWD=password)
     else:
-        user = "nla_importer" if importer else "nla_reader" if reader else "sa"
+        user = (
+            "nla_writer"
+            if writer
+            else "nla_importer" if importer else "nla_reader" if reader else "sa"
+        )
         password_key = (
-            "NLA_IMPORT_MSSQL_PASSWORD"
-            if importer
-            else "NLA_CHINOOK_MSSQL_PASSWORD" if reader else "NLA_MSSQL_ADMIN_PASSWORD"
+            "NLA_PIPELINE_MSSQL_PASSWORD"
+            if writer
+            else (
+                "NLA_IMPORT_MSSQL_PASSWORD"
+                if importer
+                else "NLA_CHINOOK_MSSQL_PASSWORD" if reader else "NLA_MSSQL_ADMIN_PASSWORD"
+            )
         )
         password = vals[password_key]
         args = [
@@ -169,6 +207,7 @@ def execute(engine, sql, db=None, reader=False, importer=False):
         ],
         input=sql,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         env=env,
     )
@@ -315,6 +354,8 @@ GO
             runtime["NLA_MYSQL_RSA_PUBLIC_KEY"] = old["NLA_MYSQL_RSA_PUBLIC_KEY"]
     runtime["PYTHON_AI_TOKEN"] = vals.get("PYTHON_AI_TOKEN", "")
     runtime["PYTHON_AI_URL"] = "http://127.0.0.1:8000"
+    runtime["FILE_SERVICE_TOKEN"] = vals.get("FILE_SERVICE_TOKEN", "")
+    runtime["FILE_SERVICE_URL"] = "http://127.0.0.1:8011"
     RUNTIME.write_text("".join(f"{k}={v}\n" for k, v in runtime.items()))
     RUNTIME.chmod(0o600)
 
@@ -451,6 +492,17 @@ def verify_import_writer(engine):
     execute(engine, insert, database, importer=True)
     if execute(engine, count, database, importer=True) != "1":
         raise RuntimeError(f"{engine}: import writer cannot write/read its target namespace")
+    if execute(engine, count, database, reader=True) != "1":
+        raise RuntimeError(f"{engine}: reader cannot read imported table inside nla_import")
+    try:
+        execute(engine, insert, database, reader=True)
+    except RuntimeError:
+        reader_write_denied = True
+    else:
+        reader_write_denied = False
+    if not reader_write_denied:
+        execute(engine, f"DROP TABLE IF EXISTS {table};", database)
+        raise RuntimeError(f"{engine}: reader can unexpectedly write inside nla_import")
     try:
         execute(engine, denied_scope, "nla_chinook", importer=True)
     except RuntimeError:
@@ -458,9 +510,20 @@ def verify_import_writer(engine):
     else:
         denied = False
         execute(engine, f"DROP TABLE IF EXISTS {outside_table};", "nla_chinook")
+    existing_write = {
+        "POSTGRESQL": 'DELETE FROM "public"."track" WHERE 1=0;',
+        "MYSQL": "DELETE FROM `nla_chinook`.`Track` WHERE 1=0;",
+        "SQL_SERVER": "DELETE FROM [dbo].[Track] WHERE 1=0;\nGO\n",
+    }[engine]
+    try:
+        execute(engine, existing_write, "nla_chinook", importer=True)
+    except RuntimeError:
+        existing_denied = True
+    else:
+        existing_denied = False
     execute(engine, f"DROP TABLE {table};", database)
-    if not denied:
-        raise RuntimeError(f"{engine}: import writer can create objects outside its namespace")
+    if not denied or not existing_denied:
+        raise RuntimeError(f"{engine}: import writer privilege isolation check failed")
 
 
 def main():
@@ -503,6 +566,10 @@ def main():
                 "SPRING_PROFILES_ACTIVE": "local",
                 "WAREHOUSE_ALLOWED_HOSTS": "127.0.0.1,localhost",
                 "CHINOOK_DOCKER": "true",
+                "PYTHON_AI_TOKEN": values.get("PYTHON_AI_TOKEN", ""),
+                "PYTHON_AI_URL": "http://127.0.0.1:8000",
+                "FILE_SERVICE_TOKEN": values.get("FILE_SERVICE_TOKEN", ""),
+                "FILE_SERVICE_URL": "http://127.0.0.1:8011",
             }
         )
         RUNTIME.write_text("".join(f"{key}={value}\n" for key, value in runtime.items()))

@@ -1,0 +1,875 @@
+{
+  "outcomes": [
+    {
+      "suite": "sql",
+      "kind": "column",
+      "name": "column",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "bar"
+      ],
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "line",
+      "name": "line",
+      "rows": 24,
+      "chart": "echarts",
+      "series": [
+        "line"
+      ],
+      "pointerTooltip": "thg 1 24\nDoanh số\n37,62 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "pie",
+      "name": "pie",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "pie"
+      ],
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nTỷ trọng trong kết quả\n43,2%",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "donut",
+      "name": "donut",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "pie"
+      ],
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nTỷ trọng trong kết quả\n43,2%",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "area",
+      "name": "area",
+      "rows": 12,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "line",
+        "line"
+      ],
+      "pointerTooltip": "Tháng 1\nMỹ\n0 USD\nCanada\n14,85 USD\nPháp\n13,86 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "number",
+      "name": "number",
+      "rows": 1,
+      "chart": "kpi",
+      "values": [
+        "Doanh số2.328,60USDDoanh số2.328,60 USD",
+        "Hóa đơn412hóa đơnHóa đơn412 hóa đơn",
+        "Khách mua59kháchKhách mua59 khách",
+        "Giá trị trung bình5,65USDGiá trị trung bình5,65 USD"
+      ],
+      "pointerTooltip": "Doanh số\n2.328,60 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "grouped-bar",
+      "name": "grouped-bar",
+      "rows": 15,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "bar",
+        "bar"
+      ],
+      "pointerTooltip": "2021\nCanada\n57,42 USD\nFrance\n35,64 USD\nUSA\n103,95 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "stacked-bar",
+      "name": "stacked-bar",
+      "rows": 15,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "bar",
+        "bar"
+      ],
+      "pointerTooltip": "2021\nCanada\n57,42 USD\nFrance\n35,64 USD\nUSA\n103,95 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "scatter",
+      "name": "scatter",
+      "rows": 94,
+      "chart": "echarts",
+      "series": [
+        "scatter",
+        "scatter",
+        "scatter"
+      ],
+      "pointerTooltip": "Love Rescue Me\nThời lượng\n384,52 giây\nDung lượng\n12,51 MB\nLoại media\nMPEG audio file\nHạng mục\nLove Rescue Me",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "histogram",
+      "name": "histogram",
+      "rows": 412,
+      "type": "histogram",
+      "values": [
+        233,
+        57,
+        58,
+        3,
+        52,
+        5,
+        2,
+        2
+      ],
+      "pointerTooltip": "[0,99 — 4,09875) USDSố quan sát: 233Tỷ lệ quan sát: 56,6%",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "heatmap",
+      "name": "heatmap",
+      "rows": 84,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "pointerTooltip": "T2 · 01\nDoanh số\n43,57 USD\nThứ trong tuần\nT2\nTháng\n01",
+      "heatmapCellSelection": true,
+      "heatmapVisibleColumnsAt390": 3,
+      "heatmapColorScaleStable": true,
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "bubble",
+      "name": "bubble",
+      "rows": 20,
+      "chart": "echarts",
+      "series": [
+        "scatter"
+      ],
+      "pointerTooltip": "Rock\nThời lượng\n283,91 giây\nDung lượng\n9,01 MB\nSố bài\n1.297 bài\nHạng mục\nRock",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "combo",
+      "name": "combo",
+      "rows": 24,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "line"
+      ],
+      "pointerTooltip": "2024-01-01\nDoanh số\n37,62 USD\nHóa đơn\n7 hóa đơn",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "treemap",
+      "name": "treemap",
+      "rows": 8,
+      "chart": "echarts",
+      "series": [
+        "treemap"
+      ],
+      "pointerTooltip": "MPEG audio file\nSố bài\n1.211 bài\nHạng mục\nRock\nTỷ trọng trong kết quả\n56,5%\nTỷ trọng trong nhóm\n93,4%",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "waterfall",
+      "name": "waterfall",
+      "rows": 7,
+      "type": "waterfall",
+      "measure": [
+        "absolute",
+        "relative",
+        "relative",
+        "relative",
+        "relative",
+        "relative",
+        "total"
+      ],
+      "y": [
+        477.53,
+        29.7,
+        18.81,
+        3.93,
+        -36.55,
+        -42.84,
+        0
+      ],
+      "values": [
+        477.53,
+        507.22999999999996,
+        526.04,
+        529.9699999999999,
+        493.4199999999999,
+        450.5799999999999,
+        450.5799999999999
+      ],
+      "pointerTooltip": "● 2024Kiểu bước  Mốc tuyệt đốiGiá trị đầu vào  477,53 USDLũy kế  477,53 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "pareto",
+      "name": "pareto",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "line"
+      ],
+      "pointerTooltip": "USA\nDoanh số\n523,06 USD\nLũy kế\n43,2%",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "box",
+      "name": "box",
+      "rows": 182,
+      "chart": "echarts",
+      "series": [
+        "boxplot",
+        "scatter"
+      ],
+      "pointerTooltip": "Canada\nRâu dưới\n0,99 USD\nQ1\n1,98 USD\nTrung vị\n3,96 USD\nQ3\n8,91 USD\nRâu trên\n13,86 USD\nĐiểm ngoài râu\n—\nSố quan sát\n56",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "funnel",
+      "name": "funnel",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "funnel"
+      ],
+      "pointerTooltip": "Đã mua hàng\nKhách mua\n59 khách\nSo với bước đầu\n100%\nSo với bước trước\n—\nGiảm từ bước trước\n—\nDòng nguồn\n1",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "bump",
+      "name": "bump",
+      "rows": 25,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "line",
+        "line",
+        "line",
+        "line"
+      ],
+      "pointerTooltip": "1 thg 1, 2021 · Brazil\nDoanh số\n37,62 USD\nHạng\n3",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "candlestick",
+      "name": "candlestick",
+      "rows": 22,
+      "chart": "echarts",
+      "series": [
+        "candlestick",
+        "bar"
+      ],
+      "pointerTooltip": "18 thg 1, 2017\nMở\n120 USD\nCao\n120,5 USD\nThấp\n119,709999 USD\nĐóng\n119,989998 USD\nKhối lượng\n23.713.000 cổ phiếu",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "anomaly",
+      "name": "anomaly",
+      "rows": 28,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "scatter"
+      ],
+      "pointerTooltip": "1 thg 2, 2025\nDoanh số\n13,86 USD\nĐiểm z hiệu chỉnh\n3,1027\nTrạng thái\n—\nTrung vị trong kỳ\n2,475 USD\nVùng trong ngưỡng phát hiện\n-10,367847–15,317847 USD",
+      "mobile": true
+    },
+    {
+      "suite": "sql",
+      "kind": "calendar",
+      "name": "calendar",
+      "rows": 140,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "pointerTooltip": "1 thg 1, 2024\nDoanh số\n13,86 USD",
+      "mobileYearScroll": true,
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "column",
+      "name": "column",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "bar"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "line",
+      "name": "line",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "line"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "pie",
+      "name": "pie",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "pie"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "donut",
+      "name": "donut",
+      "rows": 3,
+      "chart": "echarts",
+      "series": [
+        "pie"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "area",
+      "name": "area",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "line",
+        "line"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "number",
+      "name": "number",
+      "rows": 1,
+      "chart": "kpi",
+      "values": [
+        "Doanh số1.250,50USDDoanh số1.250,50 USD",
+        "Hóa đơn32hóa đơnHóa đơn32 hóa đơn",
+        "Khách mua17kháchKhách mua17 khách",
+        "Giá trị trung bình39,08USDGiá trị trung bình39,08 USD"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "grouped-bar",
+      "name": "grouped-bar",
+      "rows": 7,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "bar",
+        "bar"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "stacked-bar",
+      "name": "stacked-bar",
+      "rows": 6,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "bar"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "scatter",
+      "name": "scatter",
+      "rows": 6,
+      "chart": "echarts",
+      "series": [
+        "scatter",
+        "scatter"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "histogram",
+      "name": "histogram",
+      "rows": 11,
+      "type": "histogram",
+      "values": [
+        2,
+        2,
+        3,
+        1,
+        0,
+        1,
+        0,
+        2
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "heatmap",
+      "name": "heatmap",
+      "rows": 8,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "heatmapCellSelection": true,
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "bubble",
+      "name": "bubble",
+      "rows": 5,
+      "chart": "echarts",
+      "series": [
+        "scatter"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "combo",
+      "name": "combo",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "line"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "treemap",
+      "name": "treemap",
+      "rows": 7,
+      "chart": "echarts",
+      "series": [
+        "treemap"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "waterfall",
+      "name": "waterfall",
+      "rows": 6,
+      "type": "waterfall",
+      "measure": [
+        "absolute",
+        "relative",
+        "relative",
+        "total",
+        "relative",
+        "total"
+      ],
+      "y": [
+        120,
+        29,
+        -37,
+        0,
+        -12,
+        0
+      ],
+      "values": [
+        120,
+        149,
+        112,
+        112,
+        100,
+        100
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "pareto",
+      "name": "pareto",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "bar",
+        "line"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "box",
+      "name": "box",
+      "rows": 24,
+      "chart": "echarts",
+      "series": [
+        "boxplot",
+        "scatter"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "funnel",
+      "name": "funnel",
+      "rows": 4,
+      "chart": "echarts",
+      "series": [
+        "funnel"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "bump",
+      "name": "bump",
+      "rows": 20,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "line",
+        "line",
+        "line"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "candlestick",
+      "name": "candlestick",
+      "rows": 7,
+      "chart": "echarts",
+      "series": [
+        "candlestick",
+        "bar"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "anomaly",
+      "name": "anomaly",
+      "rows": 12,
+      "chart": "echarts",
+      "series": [
+        "line",
+        "scatter"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "fixtures",
+      "kind": "calendar",
+      "name": "calendar",
+      "rows": 10,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "multiseries",
+      "kind": "line",
+      "name": "annual-24",
+      "rows": 101,
+      "chart": "echarts",
+      "series": 24,
+      "axes": [
+        "USD"
+      ],
+      "zoom": 0,
+      "hoverPreservesAllSeries": true,
+      "lightTooltipMobile": {
+        "inBounds": true,
+        "scrolls": true,
+        "items": 24
+      },
+      "mobile": true
+    },
+    {
+      "suite": "multiseries",
+      "kind": "grouped-bar",
+      "name": "annual-top-seven",
+      "rows": 35,
+      "chart": "echarts",
+      "series": 7,
+      "axes": [
+        "USD"
+      ],
+      "zoom": 0,
+      "mobile": true
+    },
+    {
+      "suite": "multiseries",
+      "kind": "line",
+      "name": "monthly-sales-and-count",
+      "rows": 12,
+      "chart": "echarts",
+      "series": 2,
+      "axes": [
+        "USD",
+        "hóa đơn"
+      ],
+      "zoom": 0,
+      "mobile": true
+    },
+    {
+      "suite": "multiseries",
+      "kind": "line",
+      "name": "telemetry-24",
+      "rows": 12,
+      "chart": "echarts",
+      "series": 24,
+      "axes": [
+        "°C",
+        "L/min",
+        "bar"
+      ],
+      "zoom": 0,
+      "mobileAxes": 1,
+      "mobilePlotRatio": 0.7866666666666666,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "calendar",
+      "name": "seattle-calendar",
+      "rows": 366,
+      "chart": "echarts",
+      "series": [
+        "heatmap"
+      ],
+      "calendarWeek": 7,
+      "leapMonth": 29,
+      "leapYear": 366,
+      "scaleStable": true,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "heatmap",
+      "name": "seattle-heatmap",
+      "rows": 84,
+      "chart": "echarts",
+      "series": [
+        "heatmap",
+        "heatmap"
+      ],
+      "heatmapCellSelection": true,
+      "mobile": true
+    },
+    {
+      "suite": "weather",
+      "kind": "box",
+      "name": "seattle-grouped-box",
+      "rows": 368,
+      "chart": "echarts",
+      "series": [
+        "boxplot",
+        "scatter"
+      ],
+      "mobile": true
+    },
+    {
+      "suite": "rejects",
+      "kind": "column",
+      "name": "reject-column",
+      "rejected": true,
+      "diagnostic": "Có nhiều dòng cho cùng mốc hoặc hạng mục. Hãy nhóm trong SQL hoặc chọn cột phân biệt từng dòng."
+    },
+    {
+      "suite": "rejects",
+      "kind": "line",
+      "name": "reject-line",
+      "rejected": true,
+      "diagnostic": "Một số mốc thời gian không hợp lệ. Hãy kiểm tra bảng dữ liệu."
+    },
+    {
+      "suite": "rejects",
+      "kind": "pie",
+      "name": "reject-pie",
+      "rejected": true,
+      "diagnostic": "Biểu đồ tròn cần một chuỗi số không âm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "donut",
+      "name": "reject-donut",
+      "rejected": true,
+      "diagnostic": "Biểu đồ tròn cần ít nhất một giá trị lớn hơn 0."
+    },
+    {
+      "suite": "rejects",
+      "kind": "area",
+      "name": "reject-area",
+      "rejected": true,
+      "diagnostic": "Chỉ ghép chuỗi khi đã xác định cùng đơn vị cho mọi chỉ số."
+    },
+    {
+      "suite": "rejects",
+      "kind": "number",
+      "name": "reject-number",
+      "rejected": true,
+      "diagnostic": "Biểu đồ số cần đúng một giá trị."
+    },
+    {
+      "suite": "rejects",
+      "kind": "grouped-bar",
+      "name": "reject-grouped-bar",
+      "rejected": true,
+      "diagnostic": "Cần 2–24 nhóm và tối đa một dòng cho mỗi cặp hạng mục–nhóm trong snapshot đầy đủ."
+    },
+    {
+      "suite": "rejects",
+      "kind": "stacked-bar",
+      "name": "reject-stacked-bar",
+      "rejected": true,
+      "diagnostic": "Cần 2–24 nhóm và tối đa một dòng cho mỗi cặp hạng mục–nhóm trong snapshot đầy đủ."
+    },
+    {
+      "suite": "rejects",
+      "kind": "scatter",
+      "name": "reject-scatter",
+      "rejected": true,
+      "diagnostic": "Các cột đã chọn không có dòng nào vẽ được."
+    },
+    {
+      "suite": "rejects",
+      "kind": "histogram",
+      "name": "reject-histogram",
+      "rejected": true,
+      "diagnostic": "Biểu đồ tần suất cần đủ các quan sát. Hãy lọc truy vấn hoặc chọn khoảng thời gian hẹp hơn."
+    },
+    {
+      "suite": "rejects",
+      "kind": "heatmap",
+      "name": "reject-heatmap",
+      "rejected": true,
+      "diagnostic": "Nhiều dòng trùng nhóm hiển thị. Hãy tổng hợp trong câu truy vấn hoặc đổi cách gom nhóm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "bubble",
+      "name": "reject-bubble",
+      "rejected": true,
+      "diagnostic": "Cột kích thước chứa giá trị âm. Hãy chọn một chỉ số không âm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "combo",
+      "name": "reject-combo",
+      "rejected": true,
+      "diagnostic": "Nhiều dòng trùng nhóm hiển thị. Hãy tổng hợp trong câu truy vấn hoặc đổi cách gom nhóm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "treemap",
+      "name": "reject-treemap",
+      "rejected": true,
+      "diagnostic": "Nhiều dòng trùng nhóm hiển thị. Hãy tổng hợp trong câu truy vấn hoặc đổi cách gom nhóm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "waterfall",
+      "name": "reject-waterfall",
+      "rejected": true,
+      "diagnostic": "Chọn cột số hoặc thời gian có thứ tự duy nhất cho từng bước."
+    },
+    {
+      "suite": "rejects",
+      "kind": "pareto",
+      "name": "reject-pareto",
+      "rejected": true,
+      "diagnostic": "Pareto cần giá trị không âm."
+    },
+    {
+      "suite": "rejects",
+      "kind": "box",
+      "name": "reject-box",
+      "rejected": true,
+      "diagnostic": "Mỗi nhóm hộp cần ít nhất 4 số đo. Mỗi kỳ xếp hạng cần cùng tập đối tượng."
+    },
+    {
+      "suite": "rejects",
+      "kind": "funnel",
+      "name": "reject-funnel",
+      "rejected": true,
+      "diagnostic": "Số lượng bước đầu phải là số nguyên dương. Các bước sau phải là số nguyên không âm và không tăng."
+    },
+    {
+      "suite": "rejects",
+      "kind": "bump",
+      "name": "reject-bump",
+      "rejected": true,
+      "diagnostic": "Mỗi nhóm hộp cần ít nhất 4 số đo. Mỗi kỳ xếp hạng cần cùng tập đối tượng."
+    },
+    {
+      "suite": "rejects",
+      "kind": "candlestick",
+      "name": "reject-candlestick",
+      "rejected": true,
+      "diagnostic": "Giá cao và giá thấp phải bao quanh cả giá mở và giá đóng."
+    },
+    {
+      "suite": "rejects",
+      "kind": "anomaly",
+      "name": "reject-anomaly",
+      "rejected": true,
+      "diagnostic": "Cần thêm dữ liệu có thứ tự. Đánh dấu bất thường cần ít nhất 7 ngày liên tiếp."
+    },
+    {
+      "suite": "rejects",
+      "kind": "calendar",
+      "name": "reject-calendar",
+      "rejected": true,
+      "diagnostic": "Có nhiều hơn một dòng tại cùng một vị trí. Hãy tổng hợp theo đúng mức cần vẽ."
+    }
+  ],
+  "failures": [],
+  "faults": [],
+  "hover": true
+}

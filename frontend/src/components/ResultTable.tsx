@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Download, Search } from "lucide-react";
+import { useLocale } from "../app/providers";
 import { queryApi } from "../api/queryApi";
 import type { Column, QueryResult } from "../api/schema";
 import { copyText, formatValue } from "../lib/format";
@@ -49,6 +50,7 @@ export function ResultTable({
     [actionError, setActionError] = useState<unknown>(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  const { t } = useLocale();
   const unchanged =
     page === initial.page && pageSize === initial.pageSize && !sort && !search;
   const result = useQuery({
@@ -75,7 +77,7 @@ export function ResultTable({
     : naturalWidth;
   const copy = (value: string) =>
     void copyText(value)
-      .then(() => setNotice("Đã sao chép"))
+      .then(() => setNotice(t("Đã sao chép")))
       .catch(setActionError);
   async function download() {
     if (!queryId) return;
@@ -95,9 +97,10 @@ export function ResultTable({
     >
       {data?.truncated && (
         <Notice tone="warning">
-          <strong>Kết quả đã được giới hạn.</strong> Hiển thị snapshot tối đa{" "}
-          {data.returnedRowCount.toLocaleString("vi-VN")} dòng. CSV chỉ bao gồm
-          snapshot này, không phải toàn bộ warehouse.
+          <strong>{t("Kết quả đã được giới hạn.")}</strong>{" "}
+          {t("Số dòng trong snapshot")}{" "}
+          {data.returnedRowCount.toLocaleString(navigator.language)}.{" "}
+          {t("CSV chỉ bao gồm snapshot này, không phải toàn bộ warehouse.")}
         </Notice>
       )}
       {!readonly &&
@@ -114,16 +117,16 @@ export function ResultTable({
             <div className="search-box">
               <Search size={17} />
               <input
-                aria-label="Tìm trong kết quả"
+                aria-label={t("Tìm trong kết quả")}
                 value={draftSearch}
                 onChange={(e) => setDraftSearch(e.target.value)}
-                placeholder="Tìm kiếm trong kết quả…"
+                placeholder={t("Tìm kiếm trong kết quả…")}
               />
-              <Button type="submit">Tìm</Button>
+              <Button type="submit">{t("Tìm")}</Button>
             </div>
             <Button disabled={busy || !data} onClick={() => void download()}>
               <Download size={17} />
-              {busy ? "Đang tải…" : "Xuất CSV"}
+              {t(busy ? "Đang tải…" : "Xuất CSV")}
             </Button>
           </form>
         )}
@@ -143,7 +146,7 @@ export function ResultTable({
             className="table-scroll result-scroll"
             tabIndex={0}
             role="region"
-            aria-label="Dữ liệu kết quả"
+            aria-label={t("Dữ liệu kết quả")}
           >
             <table
               style={{
@@ -197,7 +200,7 @@ export function ResultTable({
                     </th>
                   ))}
                   <th scope="col">
-                    <span className="sr-only">Sao chép dòng</span>
+                    <span className="sr-only">{t("Sao chép dòng")}</span>
                   </th>
                 </tr>
               </thead>
@@ -220,7 +223,7 @@ export function ResultTable({
                       >
                         <button
                           className={`cell-value ${row[c.name] === null ? "null" : ""}`}
-                          title={`${String(row[c.name])} · Nhấn để sao chép`}
+                          title={`${String(row[c.name])} · ${t("Nhấn để sao chép")}`}
                           onClick={() =>
                             copy(
                               row[c.name] === null
@@ -235,7 +238,7 @@ export function ResultTable({
                     ))}
                     <td>
                       <Button
-                        aria-label={`Sao chép dòng ${(data.page - 1) * data.pageSize + i + 1}`}
+                        aria-label={`${t("Sao chép dòng")} ${(data.page - 1) * data.pageSize + i + 1}`}
                         variant="ghost"
                         onClick={() => copy(JSON.stringify(row))}
                       >
@@ -260,16 +263,18 @@ export function ResultTable({
             />
           )}
           <small className="muted">
-            Nhấn vào ô để sao chép giá trị gốc.
-            {data.columns.length > 4
-              ? " Kéo ngang để xem thêm cột dữ liệu."
-              : ""}
+            {t("Nhấn vào ô để sao chép giá trị gốc.")}
+            {data.columns.length > 4 && (
+              <> {t("Kéo ngang để xem thêm cột dữ liệu.")}</>
+            )}
           </small>
         </>
       ) : (
         <Empty
-          title="Không có dòng dữ liệu"
-          description="Truy vấn không trả về dòng nào hoặc bộ lọc không có kết quả."
+          title={t("Không có dòng dữ liệu")}
+          description={t(
+            "Truy vấn không trả về dòng nào hoặc bộ lọc không có kết quả.",
+          )}
         />
       )}
     </div>

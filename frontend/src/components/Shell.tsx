@@ -4,7 +4,13 @@ import {
   MessageCircle,
   BarChart3,
   Activity,
+  CloudUpload,
   Database,
+  History,
+  GitBranch,
+  Shield,
+  BrainCircuit,
+  Table2,
   Home,
   Settings,
   Globe2,
@@ -29,8 +35,16 @@ import { useQuery } from "@tanstack/react-query";
 export const navigation = [
   { to: "/", label: "Trang chủ", icon: Home },
   { to: "/query", label: "Truy vấn", icon: MessageCircle },
+  { to: "/history", label: "Lịch sử truy vấn", icon: History },
+  { to: "/catalog", label: "Data Catalog", icon: Table2 },
+  { to: "/warehouses", label: "Kho dữ liệu", icon: Database },
   { to: "/evaluation", label: "Đánh giá", icon: BarChart3 },
+  { to: "/ingestion", label: "Nạp dữ liệu", icon: CloudUpload },
   { to: "/monitoring", label: "Giám sát", icon: Activity },
+  { to: "/semantic", label: "Ngữ nghĩa nghiệp vụ", icon: GitBranch },
+  { to: "/knowledge", label: "Tri thức AI", icon: BrainCircuit },
+  { to: "/pipelines", label: "Pipelines dữ liệu", icon: GitBranch },
+  { to: "/quality", label: "Chất lượng dữ liệu", icon: Shield },
   { to: "/settings", label: "Cài đặt", icon: Settings },
 ];
 export function Shell() {
@@ -65,7 +79,8 @@ export function Shell() {
   const current = navigation.find((n) =>
     n.to === "/"
       ? location.pathname === "/"
-      : location.pathname.startsWith(n.to),
+      : location.pathname.startsWith(n.to) ||
+        (n.to === "/ingestion" && location.pathname.startsWith("/import/sql")),
   );
   useEffect(() => {
     setOpen(false);
@@ -409,7 +424,7 @@ export function Shell() {
         </header>
         <main id="main" tabIndex={-1}>
           {(authError || auth.error) && (
-            <Notice tone="error">{authError || auth.error}</Notice>
+            <Notice tone="error">{t(authError || auth.error || "")}</Notice>
           )}
           {auth.ready &&
             ((auth.localMode && !auth.can("ADMIN")) ||
